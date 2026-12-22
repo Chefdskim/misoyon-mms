@@ -1,4 +1,4 @@
- <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
@@ -78,6 +78,194 @@
             if (digits.length === 8) return `${digits.substring(0,4)}-${digits.substring(4,6)}-${digits.substring(6,8)}`;
             return str;
         };
+
+        // ===== M-15 재고 경고 UI 헬퍼 (v4.3.2, 2026-12-22) START =====
+        const M15_LABEL_DISCARD = "폐기대상";
+        const M15_LABEL_FREEZE = "냉동전환 확인";
+        const M15_LABEL_D0 = "D-0";
+        const M15_LABEL_D1 = "D-1";
+        const M15_LABEL_D2 = "D-2";
+        const M15_LABEL_UNKNOWN = "확인필요";
+        const M15_LABEL_NORMAL = "정상";
+
+        // 우선순위: 폐기대상(1) > 냉동전환 확인(2) > D-0(3) > D-1(4) > D-2(5) > 확인필요(6) > 정상(7)
+        const M15_ALERT_META = {
+            [M15_LABEL_DISCARD]: { label: M15_LABEL_DISCARD, priority: 1, badgeClass: "bg-red-100 text-red-800 border-red-200", rowClass: "bg-red-50" },
+            [M15_LABEL_FREEZE]: { label: M15_LABEL_FREEZE, priority: 2, badgeClass: "bg-orange-100 text-orange-900 border-orange-300", rowClass: "bg-orange-50" },
+            [M15_LABEL_D0]: { label: M15_LABEL_D0, priority: 3, badgeClass: "bg-orange-100 text-orange-800 border-orange-200", rowClass: "bg-orange-50" },
+            [M15_LABEL_D1]: { label: M15_LABEL_D1, priority: 4, badgeClass: "bg-amber-100 text-amber-800 border-amber-200", rowClass: "bg-amber-50" },
+            [M15_LABEL_D2]: { label: M15_LABEL_D2, priority: 5, badgeClass: "bg-amber-100 text-amber-800 border-amber-200", rowClass: "bg-amber-50" },
+            [M15_LABEL_UNKNOWN]: { label: M15_LABEL_UNKNOWN, priority: 6, badgeClass: "bg-slate-100 text-slate-600 border-slate-200", rowClass: "bg-slate-50" },
+            [M15_LABEL_NORMAL]: { label: M15_LABEL_NORMAL, priority: 7, badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200", rowClass: "" }
+        };
+
+        // 소진(재고 0 이하) 행 전용 UI 표시 — alertLabel 상태값이 아님
+        const M15_DONE_META = { label: "소진", priority: 99, badgeClass: "bg-slate-100 text-slate-400 border-slate-200", rowClass: "" };
+
+        const M15_EMPTY_COUNTS = () => ({ discard: 0, freeze: 0, d0: 0, d12: 0, unknown: 0 });
+
+        // 상태 필터 그룹 키: discard | freeze | d0 | d12 | unknown (정상·빈값은 필터 그룹 없음)
+        const m15GroupOfLabel = (label) => {
+            const v = String(label || "").trim();
+            if (v === M15_LABEL_DISCARD) return "discard";
+            if (v === M15_LABEL_FREEZE) return "freeze";
+            if (v === M15_LABEL_D0) return "d0";
+            if (v === M15_LABEL_D1 || v === M15_LABEL_D2) return "d12";
+            if (v === M15_LABEL_UNKNOWN) return "unknown";
+            return "";
+        };
+
+        const getAlertMeta = (label) => {
+            const v = String(label || "").trim();
+            if (!v) return null;
+            return M15_ALERT_META[v] || null;
+        };
+
+        // M-15 확정 규칙: invQty가 0 이하인 소진 행은 경고·배지 집계에서 제외
+        const isStockPositive = (item) => Number(item && item.invQty) > 0;
+
+        const getItemAlertMeta = (item) => {
+            if (!isStockPositive(item)) return null;
+            return getAlertMeta(item.alertLabel);
+        };
+
+        // 입고 내역 행 배지: 재고 0 이하는 '소진', 재고 > 0은 alertLabel 배지(없으면 null)
+        const getRowBadgeMeta = (item) => {
+            if (!isStockPositive(item)) return M15_DONE_META;
+            return getAlertMeta(item && item.alertLabel);
+        };
+
+        const formatDaysLeft = (daysLeft) => {
+            if (daysLeft === null || daysLeft === undefined || daysLeft === "") return "";
+            const n = Number(daysLeft);
+            if (!isFinite(n)) return "";
+            const d = Math.round(n);
+            if (d < 0) return `D+${Math.abs(d)} 경과`;
+            return `D-${d}`;
+        };
+
+        const calcDaysLeftFromExpiry = (expiryStr, todayStr) => {
+            const exp = normalizeDate(expiryStr);
+            const base = normalizeDate(todayStr) || getTodayStr();
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(exp) || !/^\d{4}-\d{2}-\d{2}$/.test(base)) return null;
+            const toUtc = (s) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+            const diff = toUtc(exp) - toUtc(base);
+            if (!isFinite(diff)) return null;
+            return Math.round(diff / 86400000);
+        };
+
+        // 백엔드 daysLeft가 있으면 그대로, 없으면(구버전 Code.gs) expiry와 오늘 날짜로 계산
+        const resolveDaysLeft = (item, todayStr) => {
+            if (!item) return null;
+            const raw = item.daysLeft;
+            if (raw !== null && raw !== undefined && raw !== "") {
+                const n = Number(raw);
+                if (isFinite(n)) return Math.round(n);
+            }
+            const exp = normalizeDate(item.expiry);
+            if (!exp) return null;
+            return calcDaysLeftFromExpiry(exp, todayStr);
+        };
+
+        // 품목별 집계: invQty > 0 행 중 가장 급한 alertLabel + 가장 이른 expiry
+        const summarizeRowsAlert = (rows, todayStr) => {
+            let worst = null;
+            let earliest = null;
+            (rows || []).forEach(r => {
+                if (!isStockPositive(r)) return;
+                const meta = getAlertMeta(r.alertLabel);
+                if (meta && (!worst || meta.priority < worst.priority)) worst = meta;
+                const exp = normalizeDate(r.expiry);
+                if (exp && /^\d{4}-\d{2}-\d{2}$/.test(exp)) {
+                    const dl = resolveDaysLeft(r, todayStr);
+                    if (!earliest || exp < earliest.expiry) earliest = { expiry: exp, daysLeft: dl };
+                }
+            });
+            return {
+                alertMeta: worst,
+                alertLabel: worst ? worst.label : "",
+                alertExpiry: earliest ? earliest.expiry : "",
+                alertDaysLeft: earliest ? earliest.daysLeft : null
+            };
+        };
+
+        const countAlertLabels = (labels) => {
+            const counts = M15_EMPTY_COUNTS();
+            (labels || []).forEach(label => {
+                const g = m15GroupOfLabel(label);
+                if (g) counts[g]++;
+            });
+            return counts;
+        };
+
+        const collectRowAlertCounts = (rows) => countAlertLabels((rows || []).map(r => {
+            const meta = getItemAlertMeta(r);
+            return meta ? meta.label : "";
+        }));
+
+        const collectSummaryAlertCounts = (items) => countAlertLabels((items || []).map(it => (it && it.alertLabel) || ""));
+
+        const rowMatchesAlertFilter = (row, filterKey) => {
+            if (!filterKey || filterKey === "all") return true;
+            const meta = getItemAlertMeta(row);
+            return !!meta && m15GroupOfLabel(meta.label) === filterKey;
+        };
+
+        const summaryItemMatchesAlertFilter = (item, filterKey) => {
+            if (!filterKey || filterKey === "all") return true;
+            return m15GroupOfLabel(item && item.alertLabel) === filterKey;
+        };
+
+        const needsExpiryNotice = (counts) => !!(counts && (counts.discard > 0 || counts.freeze > 0));
+        // ===== M-15 재고 경고 UI 헬퍼 END =====
+
+        // ===== M-15 재고 경고 UI 컴포넌트 (v4.3.2, 2026-12-22) START =====
+        const M15Badge = ({ meta }) => {
+            if (!meta || !meta.label) return null;
+            return (
+                <span className={`inline-block px-1.5 py-0.5 rounded-md border text-[10px] font-black leading-none whitespace-nowrap ${meta.badgeClass}`}>
+                    {meta.label}
+                </span>
+            );
+        };
+
+        const M15AlertBar = ({ counts = M15_EMPTY_COUNTS(), activeFilter = "all", onSelect }) => {
+            const chips = [
+                { key: "all", label: "전체", activeClass: "bg-slate-800 text-white border-slate-800" },
+                { key: "discard", label: "폐기대상", count: counts.discard, activeClass: "bg-red-600 text-white border-red-600" },
+                { key: "freeze", label: "냉동전환 확인", count: counts.freeze, activeClass: "bg-orange-700 text-white border-orange-700" },
+                { key: "d0", label: "D-0", count: counts.d0, activeClass: "bg-orange-500 text-white border-orange-500" },
+                { key: "d12", label: "D-1~2", count: counts.d12, activeClass: "bg-amber-500 text-white border-amber-500" },
+                { key: "unknown", label: "확인필요", count: counts.unknown, activeClass: "bg-slate-500 text-white border-slate-500" }
+            ];
+            return (
+                <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-black text-slate-400 mr-0.5">M-15 상태</span>
+                        {chips.map(chip => {
+                            const active = activeFilter === chip.key;
+                            const zero = typeof chip.count === "number" && chip.count === 0 && !active;
+                            return (
+                                <button
+                                    key={chip.key}
+                                    type="button"
+                                    onClick={() => onSelect && onSelect(chip.key)}
+                                    className={`px-2 py-1 rounded-lg border text-[11px] font-black transition-all ${active ? chip.activeClass + " shadow-sm" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"} ${zero ? "opacity-45" : ""}`}
+                                >
+                                    {chip.label}{typeof chip.count === "number" ? ` ${chip.count}` : ""}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {needsExpiryNotice(counts) && (
+                        <div className="mt-2 bg-red-50 border border-red-200 text-red-800 rounded-xl px-3 py-2 text-[11px] font-black leading-snug">
+                            ⚠️ 기한 경과 품목은 자동 차감에서 제외되며 수량은 0으로 바뀌지 않습니다. 확인 후 직접 처리해 주세요.
+                        </div>
+                    )}
+                </div>
+            );
+        };
+        // ===== M-15 재고 경고 UI 컴포넌트 END =====
 
         const compressImage = (file, maxWidth = 800, quality = 0.6) => {
             return new Promise((resolve) => {
@@ -256,6 +444,7 @@
             const [inventoryModal, setInventoryModal] = useState(false);
             const [activeInvTab, setActiveInvTab] = useState("summary");
             const [historyFilter, setHistoryFilter] = useState("all");
+            const [alertFilter, setAlertFilter] = useState("all");
             const [showZeroStock, setShowZeroStock] = useState(false);
 
             const [inventoryList, setInventoryList] = useState([]);
@@ -754,6 +943,7 @@
 
             const summaryInventory = useMemo(() => {
                 const map = {};
+                const rowsByName = {};
                 inventoryList.forEach(item => {
                     const nameKey = (item.name || "").trim();
                     if (!nameKey) return;
@@ -769,6 +959,8 @@
                             latestRowIdx: item.rowIdx
                         };
                     }
+                    if (!rowsByName[nameKey]) rowsByName[nameKey] = [];
+                    rowsByName[nameKey].push(item);
                     map[nameKey].totalInQty += (Number(item.inQty) || 0);
                     map[nameKey].totalInvQty += (Number(item.invQty) || 0);
                     map[nameKey].totalInvAmount += (Number(item.invAmount) || 0);
@@ -776,6 +968,10 @@
                         map[nameKey].lastDate = item.date;
                         map[nameKey].latestRowIdx = item.rowIdx;
                     }
+                });
+                // M-15: 품목별 invQty > 0 행 중 가장 급한 alertLabel + 가장 이른 expiry
+                Object.keys(map).forEach(nameKey => {
+                    Object.assign(map[nameKey], summarizeRowsAlert(rowsByName[nameKey], null));
                 });
                 let result = Object.values(map);
                 if (!showZeroStock) {
@@ -808,6 +1004,16 @@
                 });
             }, [inventoryList, historyFilter]);
 
+            // M-15 상태별 카운트·필터 (현재고 요약 / 과거 입고 이력 탭 공용, invQty <= 0 소진 행은 집계 제외)
+            const summaryAlertCounts = useMemo(() => collectSummaryAlertCounts(summaryInventory), [summaryInventory]);
+            const historyAlertCounts = useMemo(() => collectRowAlertCounts(filteredHistoryList), [filteredHistoryList]);
+            const visibleSummaryInventory = useMemo(() => summaryInventory.filter(item => summaryItemMatchesAlertFilter(item, alertFilter)), [summaryInventory, alertFilter]);
+            const visibleHistoryList = useMemo(() => filteredHistoryList.filter(item => rowMatchesAlertFilter(item, alertFilter)), [filteredHistoryList, alertFilter]);
+            const activeAlertCounts = activeInvTab === "history" ? historyAlertCounts : summaryAlertCounts;
+            const handleSelectAlertFilter = (key) => {
+                setAlertFilter(prev => key === "all" ? "all" : (prev === key ? "all" : key));
+            };
+
             if (!isAuthenticated) {
                 return (
                     <div className="login-screen">
@@ -831,7 +1037,7 @@
                     <header className="flex flex-col px-4 py-3 bg-white border-b gap-3 shrink-0">
                         <div className="flex justify-between items-center">
                             <div>
-                                <h1 className="text-xl font-black italic tracking-tighter">Mise-On <span className="text-blue-600 text-xs not-italic">v3.8</span></h1>
+                                <h1 className="text-xl font-black italic tracking-tighter">Mise-On <span className="text-blue-600 text-xs not-italic">v4.3.2</span></h1>
                                 <div className="text-[10px] text-slate-400 font-bold">Smart Kitchen System</div>
                             </div>
                             <div className="flex items-center gap-2">
@@ -1046,10 +1252,10 @@
                             <div className="flex-1 bg-white rounded-2xl border overflow-hidden flex flex-col shadow-sm min-h-[300px]">
                                 <div className="flex border-b bg-slate-50">
                                     <button onClick={() => setActiveInvTab("summary")} className={`flex-1 py-2.5 text-xs font-black transition-all ${activeInvTab === "summary" ? "bg-white text-emerald-700 border-b-2 border-emerald-600" : "text-slate-400"}`}>
-                                        📊 현재고 요약 ({summaryInventory.length}종)
+                                        📊 현재고 요약 ({visibleSummaryInventory.length}종)
                                     </button>
                                     <button onClick={() => setActiveInvTab("history")} className={`flex-1 py-2.5 text-xs font-black transition-all ${activeInvTab === "history" ? "bg-white text-blue-700 border-b-2 border-blue-600" : "text-slate-400"}`}>
-                                        📜 과거 입고 이력 ({filteredHistoryList.length}건)
+                                        📜 과거 입고 이력 ({visibleHistoryList.length}건)
                                     </button>
                                     <button onClick={() => setActiveInvTab("recipeReq")} className={`flex-1 py-2.5 text-xs font-black transition-all ${activeInvTab === "recipeReq" ? "bg-white text-indigo-700 border-b-2 border-indigo-600" : "text-slate-400"}`}>
                                         📖 [{selectedDate?.date}] 레시피 소요 분석 ({todayRecipes.length})
@@ -1058,6 +1264,13 @@
                                         📄 거래명세서 내역 ({receiptList.length})
                                     </button>
                                 </div>
+
+                                {/* M-15: 현재고 요약 / 과거 입고 이력 탭 상단 상태 요약·클릭 필터 바 */}
+                                {(activeInvTab === "summary" || activeInvTab === "history") && (
+                                    <div className="px-2.5 py-2.5 border-b bg-white shrink-0">
+                                        <M15AlertBar counts={activeAlertCounts} activeFilter={alertFilter} onSelect={handleSelectAlertFilter} />
+                                    </div>
+                                )}
 
                                 <div className="flex-1 overflow-y-auto p-2">
                                     {activeInvTab === "summary" ? (
@@ -1069,44 +1282,61 @@
                                                     <span>소진 항목(재고 0) 포함 보기</span>
                                                 </label>
                                             </div>
-                                            <table className="w-full text-left border-collapse">
-                                                <thead>
-                                                    <tr className="border-b bg-slate-50 text-[10px] font-black text-slate-500">
-                                                        <th className="p-2">부문</th>
-                                                        <th className="p-2">품목명</th>
-                                                        <th className="p-2 text-center">총 입고량</th>
-                                                        <th className="p-2 text-center">현재 잔여 재고</th>
-                                                        <th className="p-2 text-right">총 재고 금액</th>
-                                                        <th className="p-2 text-center">최근 입고일</th>
-                                                        <th className="p-2 text-center">수기 보정</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y text-xs font-bold">
-                                                    {isLoadingInv ? (
-                                                        <tr><td colSpan="7" className="p-4 text-center text-slate-400">데이터 불러오는 중...</td></tr>
-                                                    ) : summaryInventory.length === 0 ? (
-                                                        <tr><td colSpan="7" className="p-4 text-center text-slate-400">표시할 재고 품목이 없습니다.</td></tr>
-                                                    ) : (
-                                                        summaryInventory.map((item, idx) => (
-                                                            <tr key={idx} className="hover:bg-slate-50">
-                                                                <td className="p-2 text-slate-600">{item.section}</td>
-                                                                <td className="p-2 font-black text-slate-800">{item.name}</td>
-                                                                <td className="p-2 text-center text-slate-500">{item.totalInQty} {item.unit}</td>
-                                                                <td className={`p-2 text-center font-black ${item.totalInvQty > 0 ? "text-blue-600 text-sm" : "text-red-500"}`}>
-                                                                    {item.totalInvQty} {item.unit}
-                                                                </td>
-                                                                <td className="p-2 text-right font-black text-emerald-800">{Number(item.totalInvAmount).toLocaleString()}원</td>
-                                                                <td className="p-2 text-center text-slate-400 text-[11px]">{item.lastDate}</td>
-                                                                <td className="p-2 text-center">
-                                                                    <button onClick={() => handleManualQtyUpdate(item)} className="bg-slate-200 text-slate-700 px-2 py-1 rounded text-[10px] font-black hover:bg-slate-300">
-                                                                        ✏️ 보정
-                                                                    </button>
-                                                                </td>
-                                                            </tr>
-                                                        ))
-                                                    )}
-                                                </tbody>
-                                            </table>
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full min-w-[720px] text-left border-collapse">
+                                                    <thead>
+                                                        <tr className="border-b bg-slate-50 text-[10px] font-black text-slate-500">
+                                                            <th className="p-2">부문</th>
+                                                            <th className="p-2">품목명</th>
+                                                            <th className="p-2 text-center whitespace-nowrap">소비기한 / 상태</th>
+                                                            <th className="p-2 text-center">총 입고량</th>
+                                                            <th className="p-2 text-center">현재 잔여 재고</th>
+                                                            <th className="p-2 text-right">총 재고 금액</th>
+                                                            <th className="p-2 text-center">최근 입고일</th>
+                                                            <th className="p-2 text-center">수기 보정</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y text-xs font-bold">
+                                                        {isLoadingInv ? (
+                                                            <tr><td colSpan="8" className="p-4 text-center text-slate-400">데이터 불러오는 중...</td></tr>
+                                                        ) : visibleSummaryInventory.length === 0 ? (
+                                                            <tr><td colSpan="8" className="p-4 text-center text-slate-400">{alertFilter !== "all" ? "선택한 M-15 상태에 해당하는 재고 품목이 없습니다." : "표시할 재고 품목이 없습니다."}</td></tr>
+                                                        ) : (
+                                                            visibleSummaryInventory.map((item, idx) => (
+                                                                <tr key={idx} className={`hover:bg-slate-50 ${item.alertMeta ? item.alertMeta.rowClass : ""}`}>
+                                                                    <td className="p-2 text-slate-600">{item.section}</td>
+                                                                    <td className="p-2 font-black text-slate-800">{item.name}</td>
+                                                                    <td className="p-2 text-center whitespace-nowrap">
+                                                                        {item.alertMeta || item.alertExpiry ? (
+                                                                            <div className="flex flex-col items-center gap-1">
+                                                                                {item.alertMeta && <M15Badge meta={item.alertMeta} />}
+                                                                                {item.alertExpiry && (
+                                                                                    <span className="text-[10px] text-slate-500 font-bold">
+                                                                                        {item.alertExpiry}{item.alertDaysLeft !== null && item.alertDaysLeft !== undefined ? ` (${formatDaysLeft(item.alertDaysLeft)})` : ""}
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                        ) : (
+                                                                            <span className="text-[10px] text-slate-300">{item.totalInvQty <= 0 ? "소진" : "-"}</span>
+                                                                        )}
+                                                                    </td>
+                                                                    <td className="p-2 text-center text-slate-500">{item.totalInQty} {item.unit}</td>
+                                                                    <td className={`p-2 text-center font-black ${item.totalInvQty > 0 ? "text-blue-600 text-sm" : "text-red-500"}`}>
+                                                                        {item.totalInvQty} {item.unit}
+                                                                    </td>
+                                                                    <td className="p-2 text-right font-black text-emerald-800">{Number(item.totalInvAmount).toLocaleString()}원</td>
+                                                                    <td className="p-2 text-center text-slate-400 text-[11px]">{item.lastDate}</td>
+                                                                    <td className="p-2 text-center">
+                                                                        <button onClick={() => handleManualQtyUpdate(item)} className="bg-slate-200 text-slate-700 px-2 py-1 rounded text-[10px] font-black hover:bg-slate-300">
+                                                                            ✏️ 보정
+                                                                        </button>
+                                                                    </td>
+                                                                </tr>
+                                                            ))
+                                                        )}
+                                                    </tbody>
+                                                </table>
+                                            </div>
                                         </div>
                                     ) : activeInvTab === "history" ? (
                                         <div>
@@ -1116,40 +1346,59 @@
                                                 <button onClick={() => setHistoryFilter("week")} className={`flex-1 py-1.5 rounded-lg text-xs font-black ${historyFilter === "week" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500"}`}>최근 7일</button>
                                                 <button onClick={() => setHistoryFilter("month")} className={`flex-1 py-1.5 rounded-lg text-xs font-black ${historyFilter === "month" ? "bg-white text-blue-600 shadow-sm" : "text-slate-500"}`}>이번 달</button>
                                             </div>
-                                            <table className="w-full text-left border-collapse">
-                                                <thead>
-                                                    <tr className="border-b bg-slate-50 text-[10px] font-black text-slate-500">
-                                                        <th className="p-2">입고일자</th>
-                                                        <th className="p-2">부문</th>
-                                                        <th className="p-2">품목명</th>
-                                                        <th className="p-2 text-center">입고량</th>
-                                                        <th className="p-2 text-center">당시재고</th>
-                                                        <th className="p-2 text-right">단가</th>
-                                                        <th className="p-2 text-right">공급가액</th>
-                                                        <th className="p-2">비고/소요이력</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y text-xs font-bold">
-                                                    {isLoadingInv ? (
-                                                        <tr><td colSpan="8" className="p-4 text-center text-slate-400">데이터 불러오는 중...</td></tr>
-                                                    ) : filteredHistoryList.length === 0 ? (
-                                                        <tr><td colSpan="8" className="p-4 text-center text-slate-400">해당 기간의 입고 기록이 없습니다.</td></tr>
-                                                    ) : (
-                                                        filteredHistoryList.map((item, idx) => (
-                                                            <tr key={idx} className="hover:bg-slate-50">
-                                                                <td className="p-2 text-slate-500 font-bold text-[11px]">{item.date || "-"}</td>
-                                                                <td className="p-2 text-slate-600">{item.section || "-"}</td>
-                                                                <td className="p-2 font-black text-slate-800">{item.name || "-"}</td>
-                                                                <td className="p-2 text-center font-black text-emerald-600">{item.inQty ?? 0} {item.unit || ''}</td>
-                                                                <td className="p-2 text-center font-black text-blue-600">{item.invQty ?? 0} {item.unit || ''}</td>
-                                                                <td className="p-2 text-right text-slate-700">{item.price ? Number(item.price).toLocaleString() + "원" : "-"}</td>
-                                                                <td className="p-2 text-right font-black text-slate-900">{typeof item.supplyPrice === 'number' ? Number(item.supplyPrice).toLocaleString() + "원" : item.supplyPrice || "-"}</td>
-                                                                <td className="p-2 text-[10px] text-slate-500 max-w-[150px] truncate">{item.note || "-"}</td>
-                                                            </tr>
-                                                        ))
-                                                    )}
-                                                </tbody>
-                                            </table>
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full min-w-[760px] text-left border-collapse">
+                                                    <thead>
+                                                        <tr className="border-b bg-slate-50 text-[10px] font-black text-slate-500">
+                                                            <th className="p-2">입고일자</th>
+                                                            <th className="p-2">부문</th>
+                                                            <th className="p-2">품목명</th>
+                                                            <th className="p-2 text-center whitespace-nowrap">소비기한 / 상태</th>
+                                                            <th className="p-2 text-center">입고량</th>
+                                                            <th className="p-2 text-center">당시재고</th>
+                                                            <th className="p-2 text-right">단가</th>
+                                                            <th className="p-2 text-right">공급가액</th>
+                                                            <th className="p-2">비고/소요이력</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y text-xs font-bold">
+                                                        {isLoadingInv ? (
+                                                            <tr><td colSpan="9" className="p-4 text-center text-slate-400">데이터 불러오는 중...</td></tr>
+                                                        ) : visibleHistoryList.length === 0 ? (
+                                                            <tr><td colSpan="9" className="p-4 text-center text-slate-400">{alertFilter !== "all" ? "선택한 M-15 상태에 해당하는 입고 기록이 없습니다." : "해당 기간의 입고 기록이 없습니다."}</td></tr>
+                                                        ) : (
+                                                            visibleHistoryList.map((item, idx) => {
+                                                                const rowAlertMeta = getItemAlertMeta(item);
+                                                                const badgeMeta = getRowBadgeMeta(item);
+                                                                const expDate = normalizeDate(item.expiry);
+                                                                const daysLeftText = expDate ? formatDaysLeft(resolveDaysLeft(item, null)) : "";
+                                                                return (
+                                                                    <tr key={idx} className={`hover:bg-slate-50 ${rowAlertMeta ? rowAlertMeta.rowClass : ""}`}>
+                                                                        <td className="p-2 text-slate-500 font-bold text-[11px]">{item.date || "-"}</td>
+                                                                        <td className="p-2 text-slate-600">{item.section || "-"}</td>
+                                                                        <td className="p-2 font-black text-slate-800">{item.name || "-"}</td>
+                                                                        <td className="p-2 text-center">
+                                                                            <div className="flex flex-col items-center gap-1 whitespace-nowrap">
+                                                                                {badgeMeta ? <M15Badge meta={badgeMeta} /> : <span className="text-[10px] text-slate-300">-</span>}
+                                                                                {expDate ? (
+                                                                                    <span className={`text-[10px] font-bold ${rowAlertMeta && rowAlertMeta.priority <= 2 ? "text-red-700" : "text-slate-500"}`}>
+                                                                                        {expDate}{daysLeftText ? ` (${daysLeftText})` : ""}
+                                                                                    </span>
+                                                                                ) : null}
+                                                                            </div>
+                                                                        </td>
+                                                                        <td className="p-2 text-center font-black text-emerald-600">{item.inQty ?? 0} {item.unit || ''}</td>
+                                                                        <td className="p-2 text-center font-black text-blue-600">{item.invQty ?? 0} {item.unit || ''}</td>
+                                                                        <td className="p-2 text-right text-slate-700">{item.price ? Number(item.price).toLocaleString() + "원" : "-"}</td>
+                                                                        <td className="p-2 text-right font-black text-slate-900">{typeof item.supplyPrice === 'number' ? Number(item.supplyPrice).toLocaleString() + "원" : item.supplyPrice || "-"}</td>
+                                                                        <td className="p-2 text-[10px] text-slate-500 max-w-[150px] truncate">{item.note || "-"}</td>
+                                                                    </tr>
+                                                                );
+                                                            })
+                                                        )}
+                                                    </tbody>
+                                                </table>
+                                            </div>
                                         </div>
                                     ) : activeInvTab === "recipeReq" ? (
                                         <div className="p-3 space-y-4">
