@@ -1503,34 +1503,6 @@
                                         <span>📷 현장 보고서 확인 및 촬영 ({todayReports.length}건)</span>
                                     </button>
 
-                                    {/* 🌿 제철 식재료 칩 — 터치하면 통합 검색이 그 식재료 키워드로 바로 열림 */}
-                                    {seasonalChipItems.length > 0 && (
-                                        <div className="p-3 rounded-xl border bg-green-50 border-green-200 mb-3">
-                                            <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
-                                                <span className="text-[11px] font-black text-green-800">🌿 {currentMonth.getMonth() + 1}월 제철 식재료</span>
-                                                <span className="text-[10px] font-bold text-green-600">눌러서 통합 검색 🔎</span>
-                                            </div>
-                                            <div className="flex flex-wrap gap-1.5">
-                                                {seasonalChipItems.map((item, idx) => {
-                                                    const kw = cleanSeasonalKeyword(item.name);
-                                                    if (!kw) return null;
-                                                    return (
-                                                        <button
-                                                            key={idx}
-                                                            type="button"
-                                                            data-seasonal-chip={kw}
-                                                            onClick={() => openIntegratedSearch(kw)}
-                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-green-300 bg-white text-green-800 text-[11px] font-black cursor-pointer hover:bg-green-100 hover:border-green-400 active:scale-95 transition-all"
-                                                        >
-                                                            <span>{item.name}</span>
-                                                            <span className="text-[10px] text-green-500">🔎</span>
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    )}
-
                                     {selectedDate.duty && <div className="p-4 rounded-xl border mb-3 bg-slate-50 border-slate-200"><div className="text-[10px] font-black text-slate-400 uppercase mb-1">Schedule</div><div className="text-sm font-black text-slate-800">👨‍🍳 {selectedDate.duty}</div></div>}
                                     
                                     <MenuCard text={selectedDate.morning} type="Morning" recipeList={recipeList} setPopupRecipes={setPopupRecipes} setActiveRecipeIndex={setActiveRecipeIndex} onExpand={handleExpandMenu} />
