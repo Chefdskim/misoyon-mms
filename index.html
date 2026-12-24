@@ -1123,14 +1123,14 @@
             };
 
             // 모달 열기: 첫 화면은 limit=30으로 가볍게 기본 목록(또는 전달받은 키워드) 조회
-            const openReferencesModal = (keyword) => {
+            const openReferencesModal = (keyword, initialTab) => {
                 const q = typeof keyword === "string" ? keyword.trim() : "";
                 setReferencesModal(true);
                 setRefQuery(q);
                 setLastRefQuery(q); // 🔗 외부 딥링크: 모달을 새로 열면 이전 검색어 폴백 초기화
                 setRefCategory("전체");
                 setRefLimit(30);
-                setRefTab("all"); // 🔎 통합 검색: 열 때는 전체 탭
+                setRefTab(initialTab === "refs" ? "refs" : "all"); // 🔎 통합 검색: 기본 전체 탭, 헤더 📚 자료실 버튼은 자료실 탭으로 바로 열기
                 setRecipeSearchLimit(30);
                 setRefLoaded(false); // 📚 새로 열 때는 자료실 결과 다시 불러오는 중 상태로
                 setLastLoadedRefQuery("");
@@ -1426,22 +1426,23 @@
             return (
                 <div className="flex flex-col h-full w-full">
                     <header className="flex flex-col px-4 py-3 bg-white border-b gap-3 shrink-0">
-                        <div className="flex justify-between items-center">
+                        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                             <div>
                                 <h1 className="text-xl font-black italic tracking-tighter">Mise-On <span className="text-blue-600 text-xs not-italic">v4.3.4</span></h1>
                                 <div className="text-[10px] text-slate-400 font-bold">Smart Kitchen System</div>
                             </div>
-                            <div className="flex items-center gap-2">
-                                <button onClick={() => { setInventoryModal(true); fetchInventoryData(); }} className="bg-emerald-600 text-white px-3 py-1.5 rounded-xl font-black text-xs shadow-sm hover:bg-emerald-700">📦 입고 및 재고 관리</button>
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                <button onClick={() => openReferencesModal("", "refs")} className="bg-teal-600 text-white px-2.5 sm:px-3 py-1.5 rounded-xl font-black text-xs shadow-sm hover:bg-teal-700 whitespace-nowrap">📚 자료실</button>
+                                <button onClick={() => { setInventoryModal(true); fetchInventoryData(); }} className="bg-emerald-600 text-white px-2.5 sm:px-3 py-1.5 rounded-xl font-black text-xs shadow-sm hover:bg-emerald-700 whitespace-nowrap">📦 입고 및 재고 관리</button>
                                 
                                 {currentUser === ADMIN_NAME && (
                                     <>
-                                        <button onClick={() => setUrlSettingModal(true)} className="bg-amber-500 text-white px-3 py-1.5 rounded-xl font-black text-xs shadow-sm">⚙️ URL 연결</button>
-                                        <a href={SHEET_EDIT_URL} target="_blank" rel="noopener noreferrer" className="bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-xl border border-indigo-200 font-black text-xs no-underline">📊 원본 시트</a>
+                                        <button onClick={() => setUrlSettingModal(true)} className="bg-amber-500 text-white px-2.5 sm:px-3 py-1.5 rounded-xl font-black text-xs shadow-sm whitespace-nowrap">⚙️ URL 연결</button>
+                                        <a href={SHEET_EDIT_URL} target="_blank" rel="noopener noreferrer" className="bg-indigo-50 text-indigo-700 px-2.5 sm:px-3 py-1.5 rounded-xl border border-indigo-200 font-black text-xs no-underline whitespace-nowrap">📊 원본 시트</a>
                                     </>
                                 )}
 
-                                <button onClick={handleLogout} className="bg-red-500 text-white px-3 py-1.5 rounded-xl font-black text-xs">OUT</button>
+                                <button onClick={handleLogout} className="bg-red-500 text-white px-2.5 sm:px-3 py-1.5 rounded-xl font-black text-xs whitespace-nowrap">OUT</button>
                             </div>
                         </div>
 
@@ -1457,7 +1458,7 @@
                         </div>
 
                         <div className="flex gap-2">
-                            <input className="flex-1 bg-slate-100 px-3 py-2 rounded-xl text-xs font-bold border outline-none" placeholder="검색어를 입력하세요 (예: 제육, 1월)" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} onKeyDown={e=>e.key==='Enter' && openReferencesModal(searchTerm)}/>
+                            <input className="flex-1 bg-slate-100 px-3 py-2 rounded-xl text-xs font-bold border outline-none" placeholder="메뉴·레시피·자료 통합 검색 (예: 제육, 굴, 수비드)" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} onKeyDown={e=>e.key==='Enter' && openReferencesModal(searchTerm)}/>
                             <button onClick={()=>openReferencesModal(searchTerm)} className="bg-blue-600 text-white px-4 py-2 rounded-xl font-black text-xs">GO</button>
                         </div>
                     </header>
@@ -1500,10 +1501,6 @@
 
                                     <button onClick={() => {setReportModal(true); setActiveReportTab('아침');}} className="w-full bg-indigo-600 text-white py-3 rounded-xl font-black text-sm shadow-md hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2 mb-3">
                                         <span>📷 현장 보고서 확인 및 촬영 ({todayReports.length}건)</span>
-                                    </button>
-
-                                    <button onClick={() => openReferencesModal("")} className="w-full bg-teal-600 text-white py-3 rounded-xl font-black text-sm shadow-md hover:bg-teal-700 transition-colors flex items-center justify-center gap-2 mb-3">
-                                        <span>🔎 통합 검색 · 📚 자료실</span>
                                     </button>
 
                                     {/* 🌿 제철 식재료 칩 — 터치하면 통합 검색이 그 식재료 키워드로 바로 열림 */}
