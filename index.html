@@ -283,6 +283,48 @@
             return clean(recipe.name) || clean(recipe.key);
         };
 
+        // 🔗 외부 딥링크 검색 URL (2026-12-24): 유튜브·인스타 해시태그·구글 웹 검색
+        // 키워드를 trim()하고 비어 있으면 null 반환. 인스타 태그는 공백·특수문자 제거 후 비면 빈 문자열.
+        const buildExternalSearchUrls = (keyword) => {
+            const kw = String(keyword || "").trim();
+            if (!kw) return null;
+            const q = kw + " 레시피";
+            const tag = kw.replace(/[^가-힣a-zA-Z0-9_]/g, "");
+            return {
+                keyword: kw,
+                tag: tag,
+                youtube: "https://www.youtube.com/results?search_query=" + encodeURIComponent(q),
+                instagram: tag ? "https://www.instagram.com/explore/tags/" + encodeURIComponent(tag) + "/" : "",
+                web: "https://www.google.com/search?q=" + encodeURIComponent(q)
+            };
+        };
+
+        // 🔗 외부에서 더 찾아보기 — 유튜브·인스타·웹 검색 버튼 3종 (새 창/앱으로 열기)
+        // 키워드가 없으면 버튼 대신 옅은 안내 문구를 표시한다.
+        const ExternalSearchLinks = ({ keyword, hint }) => {
+            const urls = buildExternalSearchUrls(keyword);
+            const linkCls = "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black border no-underline whitespace-nowrap";
+            return (
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className="text-[10px] font-black text-slate-500 whitespace-nowrap">🔗 외부에서 더 찾아보기</span>
+                    {!urls ? (
+                        <span className="text-[11px] font-bold text-slate-400 leading-snug">{hint || "검색어를 입력하면 유튜브·인스타·웹 검색 버튼이 활성화돼요"}</span>
+                    ) : (
+                        <React.Fragment>
+                            <a href={urls.youtube} target="_blank" rel="noopener noreferrer" className={linkCls + " border-red-200 bg-red-50 text-red-700"}>▶ 유튜브</a>
+                            {urls.instagram ? (
+                                <a href={urls.instagram} target="_blank" rel="noopener noreferrer" className={linkCls + " border-pink-200 bg-pink-50 text-pink-700"}>📷 인스타</a>
+                            ) : (
+                                <span className={linkCls + " border-slate-200 bg-slate-50 text-slate-300"} title="해시태그로 만들 수 없는 검색어입니다">📷 인스타</span>
+                            )}
+                            <a href={urls.web} target="_blank" rel="noopener noreferrer" className={linkCls + " border-indigo-200 bg-indigo-50 text-indigo-700"}>🔎 웹 검색</a>
+                            <span className="text-[10px] font-bold text-slate-400 break-all min-w-0">‘{urls.keyword}’</span>
+                        </React.Fragment>
+                    )}
+                </div>
+            );
+        };
+
         // 클립보드 복사: https(보안 컨텍스트)에서는 Clipboard API, 아니면 execCommand 폴백
         const copyRefTextToClipboard = async (text) => {
             const value = String(text || "");
@@ -544,6 +586,7 @@
             // ===== 📚 자료실 상태 (v4.3.4, 2026-12-24) =====
             const [referencesModal, setReferencesModal] = useState(false);
             const [refQuery, setRefQuery] = useState("");
+            const [lastRefQuery, setLastRefQuery] = useState(""); // 🔗 외부 딥링크 폴백용: 마지막으로 실제 검색한 키워드
             const [refCategory, setRefCategory] = useState("전체");
             const [refLimit, setRefLimit] = useState(30);
             const [refData, setRefData] = useState({ references: [], totalMatched: 0, returned: 0, limit: 30, hasMore: false });
@@ -955,6 +998,7 @@
             const fetchReferences = (opts = {}) => {
                 if (!webAppUrl) { setRefError("웹앱 URL 연결 설정을 확인해 주세요."); return; }
                 const q = String(opts.q !== undefined ? opts.q : refQuery).trim();
+                if (q) setLastRefQuery(q); // 🔗 외부 딥링크: 검색 실행 시 마지막 키워드 갱신
                 const category = String(opts.category !== undefined ? opts.category : refCategory).trim() || "전체";
                 const limit = Number(opts.limit !== undefined ? opts.limit : refLimit) || 30;
                 const seq = ++refReqSeqRef.current;
@@ -996,6 +1040,7 @@
                 const q = typeof keyword === "string" ? keyword.trim() : "";
                 setReferencesModal(true);
                 setRefQuery(q);
+                setLastRefQuery(q); // 🔗 외부 딥링크: 모달을 새로 열면 이전 검색어 폴백 초기화
                 setRefCategory("전체");
                 setRefLimit(30);
                 fetchReferences({ q, category: "전체", limit: 30 });
@@ -1913,6 +1958,11 @@
                                     })}
                                 </div>
 
+                                {/* 🔗 외부에서 더 찾아보기 (2026-12-24): refQuery || lastRefQuery 기준 — 유튜브·인스타·웹 검색 */}
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
+                                    <ExternalSearchLinks keyword={refQuery.trim() || lastRefQuery.trim()} />
+                                </div>
+
                                 <div className="flex flex-wrap justify-between items-center gap-1 text-[11px] font-bold text-slate-500">
                                     <span>검색 결과 <span className="text-teal-700 font-black">{Number(refData.totalMatched || 0).toLocaleString()}건</span> (표시 <span className="text-teal-700 font-black">{refData.references.length}건</span>)</span>
                                     {isLoadingRefs ? (
@@ -2016,6 +2066,10 @@
                                                         📚 자료실에서 더 검색
                                                     </button>
                                                 </div>
+                                            </div>
+                                            {/* 🔗 외부에서 더 찾아보기 (2026-12-24): extractRecipeRefKeyword(currentRecipe) 기준, API 호출 없이 즉시 생성 */}
+                                            <div className="mt-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
+                                                <ExternalSearchLinks keyword={extractRecipeRefKeyword(currentRecipe)} />
                                             </div>
                                             {recipeRefState.loaded && (
                                                 recipeRefState.error ? (
