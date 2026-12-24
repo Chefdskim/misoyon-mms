@@ -267,10 +267,7 @@
         };
         // ===== M-15 재고 경고 UI 컴포넌트 END =====
 
-        // ===== 📚 자료실(?mode=references) UI 헬퍼 (v4.3.4, 2026-12-24) START =====
-        // 분류 필터: 기획안 6종 + 라이브 자료실에 실제 존재하는 식품과학·위생·보관 포함
-        const REF_CATEGORIES = ["전체", "조리이론", "레시피기준", "식자재정보", "메뉴구성", "식품과학", "위생·보관", "기타"];
-
+        // ===== 🔗 외부 딥링크 검색 헬퍼 (2026-12-24) START =====
         // 레시피 이름에서 괄호(영문 병기 등)·특수문자를 걷어내고 공백을 정리한 핵심 키워드
         const extractRecipeRefKeyword = (recipe) => {
             if (!recipe) return "";
@@ -406,78 +403,7 @@
         };
         // ===== 🔎 통합 검색 헬퍼 END =====
 
-        // 클립보드 복사: https(보안 컨텍스트)에서는 Clipboard API, 아니면 execCommand 폴백
-        const copyRefTextToClipboard = async (text) => {
-            const value = String(text || "");
-            if (!value) return false;
-            try {
-                if (navigator.clipboard && window.isSecureContext) {
-                    await navigator.clipboard.writeText(value);
-                    return true;
-                }
-            } catch (e) {}
-            try {
-                const ta = document.createElement("textarea");
-                ta.value = value;
-                ta.setAttribute("readonly", "");
-                ta.style.position = "fixed";
-                ta.style.top = "-1000px";
-                ta.style.opacity = "0";
-                document.body.appendChild(ta);
-                ta.select();
-                ta.setSelectionRange(0, value.length);
-                const ok = document.execCommand("copy");
-                document.body.removeChild(ta);
-                return ok;
-            } catch (e) { return false; }
-        };
-
-        const ReferenceStatusBadge = ({ badge }) => {
-            const b = String(badge || "").trim();
-            if (!b) return null;
-            let cls = "bg-slate-100 text-slate-600 border-slate-300";
-            if (b === "초안") cls = "bg-amber-100 text-amber-800 border-amber-300";
-            else if (b === "확정") cls = "bg-emerald-100 text-emerald-800 border-emerald-300";
-            return <span className={`inline-block px-1.5 py-0.5 rounded-md border text-[10px] font-black leading-none whitespace-nowrap ${cls}`}>{b}</span>;
-        };
-
-        const ReferenceCard = ({ refItem, copied, onCopy }) => {
-            const r = refItem || {};
-            const rawUrl = String(r.url || "").trim();
-            const safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
-            return (
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5">
-                    <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
-                        <span className="text-[10px] font-black text-slate-400 tracking-wide">{r.id}</span>
-                        <ReferenceStatusBadge badge={r.statusBadge || r.status} />
-                        {r.category && <span className="inline-block px-1.5 py-0.5 rounded-md border border-teal-200 bg-teal-50 text-teal-700 text-[10px] font-black leading-none whitespace-nowrap">{r.category}</span>}
-                        {r.updatedAt && <span className="text-[10px] font-bold text-slate-300 ml-auto">{r.updatedAt}</span>}
-                    </div>
-                    <div className="text-sm font-black text-slate-800 leading-snug mb-2 break-words">{r.title}</div>
-                    {r.principle && (
-                        <div className="text-xs font-semibold text-slate-700 leading-relaxed whitespace-pre-wrap break-words bg-slate-50 border border-slate-100 rounded-xl p-2.5 mb-1.5">{r.principle}</div>
-                    )}
-                    {r.target && (
-                        <div className="text-[11px] font-bold text-blue-800 bg-blue-50 border border-blue-100 rounded-lg px-2.5 py-1.5 mb-1.5 break-words">🎯 적용: {r.target}</div>
-                    )}
-                    {r.caution && (
-                        <div className="text-[11px] font-bold text-orange-900 bg-orange-50 border border-orange-200 rounded-lg px-2.5 py-1.5 mb-1.5 whitespace-pre-wrap break-words">⚠️ 주의: {r.caution}</div>
-                    )}
-                    {r.source && (
-                        <div className="text-[10px] font-bold text-slate-500 leading-snug mb-2 break-words">📖 출처: {r.source}</div>
-                    )}
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                        <button type="button" onClick={() => onCopy && onCopy(r)} className={`px-3 py-1.5 rounded-xl text-[11px] font-black border transition-all ${copied ? "bg-emerald-600 text-white border-emerald-600 shadow-sm" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}>
-                            {copied ? "✓ 복사됨!" : "📋 팁 복사"}
-                        </button>
-                        {safeUrl && (
-                            <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="px-3 py-1.5 rounded-xl text-[11px] font-black border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 no-underline">🔗 원본 링크</a>
-                        )}
-                    </div>
-                </div>
-            );
-        };
-        // ===== 📚 자료실(?mode=references) UI 헬퍼 END =====
+        // ===== 🔗 외부 딥링크 검색 헬퍼 END =====
 
         const compressImage = (file, maxWidth = 800, quality = 0.6) => {
             return new Promise((resolve) => {
@@ -664,27 +590,14 @@
             const [isUploading, setIsUploading] = useState(false);
             const [isLoadingInv, setIsLoadingInv] = useState(false);
 
-            // ===== 📚 자료실 상태 (v4.3.4, 2026-12-24) =====
-            const [referencesModal, setReferencesModal] = useState(false);
+            // ===== 🔎 통합 검색 상태 (2026-12-24) =====
+            const [searchModal, setSearchModal] = useState(false);
             const [refQuery, setRefQuery] = useState("");
             const [lastRefQuery, setLastRefQuery] = useState(""); // 🔗 외부 딥링크 폴백용: 마지막으로 실제 검색한 키워드
-            const [refCategory, setRefCategory] = useState("전체");
-            const [refLimit, setRefLimit] = useState(30);
-            const [refData, setRefData] = useState({ references: [], totalMatched: 0, returned: 0, limit: 30, hasMore: false });
-            const [isLoadingRefs, setIsLoadingRefs] = useState(false);
-            const [refError, setRefError] = useState("");
-            const [refCopiedKey, setRefCopiedKey] = useState("");
             const [refToast, setRefToast] = useState("");
-            const [refTab, setRefTab] = useState("all"); // 🔎 통합 검색 탭: all | menu | recipe | refs
-            const [refLoaded, setRefLoaded] = useState(false); // 📚 자료실 결과가 한 번이라도 불러와졌는지
-            const [lastLoadedRefQuery, setLastLoadedRefQuery] = useState(""); // 📚 마지막으로 자료실 조회가 끝난 검색어
+            const [refTab, setRefTab] = useState("all"); // 🔎 통합 검색 탭: all | menu | recipe
             const [recipeSearchLimit, setRecipeSearchLimit] = useState(30); // 📖 레시피 검색 결과 더 보기 단위
-            const refReqSeqRef = useRef(0);
             const refToastTimerRef = useRef(null);
-
-            // 레시피 모달 내 '관련 자료 보기' 상태 (버튼 클릭 시에만 조회)
-            const [recipeRefState, setRecipeRefState] = useState({ loading: false, loaded: false, error: "", totalMatched: 0, references: [], keyword: "" });
-            const recipeRefSeqRef = useRef(0);
 
             const [inputItems, setInputItems] = useState([
                 { section: "농산", name: "", inQty: "1", unit: "kg", price: 0 }
@@ -849,11 +762,6 @@
             };
 
             useEffect(() => { if (isAuthenticated) fetchData(); }, [isAuthenticated, webAppUrl]);
-            // 레시피 팝업이 닫히거나 다른 레시피로 바뀌면 '관련 자료' 결과 초기화
-            useEffect(() => {
-                recipeRefSeqRef.current++;
-                setRecipeRefState({ loading: false, loaded: false, error: "", totalMatched: 0, references: [], keyword: "" });
-            }, [activeRecipeIndex, popupRecipes.length]);
             useEffect(() => { const saved = localStorage.getItem("misoyon_user"); if (saved) { setIsAuthenticated(true); setCurrentUser(saved); } }, []);
 
             const handleLogin = () => {
@@ -1072,77 +980,29 @@
                 });
             };
 
-            // ===== 📚 자료실 함수 (v4.3.4, 2026-12-24) START =====
+            // ===== 🔎 통합 검색 함수 (2026-12-24) START =====
             const showRefToast = (msg) => {
                 setRefToast(msg);
                 if (refToastTimerRef.current) clearTimeout(refToastTimerRef.current);
                 refToastTimerRef.current = setTimeout(() => setRefToast(""), 1800);
             };
 
-            // ?mode=references&q=&category=&limit= 호출 (카테고리 '전체'는 파라미터 생략)
-            const fetchReferences = (opts = {}) => {
-                if (!webAppUrl) { setRefError("웹앱 URL 연결 설정을 확인해 주세요."); return; }
-                const q = String(opts.q !== undefined ? opts.q : refQuery).trim();
-                if (q) setLastRefQuery(q); // 🔗 외부 딥링크: 검색 실행 시 마지막 키워드 갱신
-                const category = String(opts.category !== undefined ? opts.category : refCategory).trim() || "전체";
-                const limit = Number(opts.limit !== undefined ? opts.limit : refLimit) || 30;
-                const seq = ++refReqSeqRef.current;
-                setIsLoadingRefs(true);
-                setRefError("");
-                const params = ["mode=references", "limit=" + encodeURIComponent(limit)];
-                if (q) params.push("q=" + encodeURIComponent(q));
-                if (category && category !== "전체") params.push("category=" + encodeURIComponent(category));
-                const sep = webAppUrl.includes("?") ? "&" : "?";
-                fetch(`${webAppUrl}${sep}${params.join("&")}&t=${new Date().getTime()}`)
-                    .then(res => res.json())
-                    .then(data => {
-                        if (seq !== refReqSeqRef.current) return;
-                        setIsLoadingRefs(false);
-                        if (data && data.status === "success") {
-                            const refs = Array.isArray(data.references) ? data.references : [];
-                            setRefData({
-                                references: refs,
-                                totalMatched: Number(data.totalMatched) || refs.length,
-                                returned: Number(data.returned) || refs.length,
-                                limit: Number(data.limit) || limit,
-                                hasMore: !!data.hasMore
-                            });
-                            setLastLoadedRefQuery(q); // 📚 자료실 조회가 끝난 검색어 기록(안내 배너 판단용)
-                            setRefLoaded(true);
-                        } else {
-                            setRefError("자료실을 불러오지 못했습니다." + (data && data.message ? " (" + data.message + ")" : ""));
-                            setRefData({ references: [], totalMatched: 0, returned: 0, limit, hasMore: false });
-                        }
-                    })
-                    .catch(() => {
-                        if (seq !== refReqSeqRef.current) return;
-                        setIsLoadingRefs(false);
-                        setRefError("자료실을 불러오는 중 네트워크 오류가 발생했습니다.");
-                        setRefData({ references: [], totalMatched: 0, returned: 0, limit, hasMore: false });
-                    });
-            };
-
-            // 모달 열기: 첫 화면은 limit=30으로 가볍게 기본 목록(또는 전달받은 키워드) 조회
-            const openReferencesModal = (keyword, initialTab) => {
+            // 통합 검색 모달 열기: 메뉴·레시피는 클라이언트 메모리에서 즉시 검색, 외부 딥링크 즉시 활성
+            const openSearchModal = (keyword) => {
                 const q = typeof keyword === "string" ? keyword.trim() : "";
-                setReferencesModal(true);
+                setSearchModal(true);
                 setRefQuery(q);
                 setLastRefQuery(q); // 🔗 외부 딥링크: 모달을 새로 열면 이전 검색어 폴백 초기화
-                setRefCategory("전체");
-                setRefLimit(30);
-                setRefTab(initialTab === "refs" ? "refs" : "all"); // 🔎 통합 검색: 기본 전체 탭, 헤더 📚 자료실 버튼은 자료실 탭으로 바로 열기
+                setRefTab("all"); // 🔎 통합 검색: 기본 전체 탭
                 setRecipeSearchLimit(30);
-                setRefLoaded(false); // 📚 새로 열 때는 자료실 결과 다시 불러오는 중 상태로
-                setLastLoadedRefQuery("");
-                fetchReferences({ q, category: "전체", limit: 30 });
             };
 
             // 🌿 제철 식재료 → 통합 검색: 식재료 키워드로 모달 바로 오픈
-            //    (메뉴·레시피는 클라이언트 메모리 0ms, 자료실은 자동 검색, 외부 딥링크 3개 즉시 활성)
+            //    (메뉴·레시피는 클라이언트 메모리 0ms, 외부 딥링크 3개 즉시 활성)
             const openIntegratedSearch = (keyword) => {
                 const q = cleanSeasonalKeyword(keyword);
                 setSeasonalModal(false);
-                openReferencesModal(q);
+                openSearchModal(q);
             };
 
             // 🍽 저장된 메뉴 이력 카드 터치 → 기존 레시피 팝업 (매칭 실패 시 안내 토스트)
@@ -1157,66 +1017,13 @@
                 }
             };
 
-            // 📖 검색 결과 레시피 카드 터치 → 기존 레시피 팝업 그대로 오픈 (사진·재료·조리법·관련 자료·외부 검색 100% 그대로)
+            // 📖 검색 결과 레시피 카드 터치 → 기존 레시피 팝업 그대로 오픈 (사진·재료·조리법·외부 검색 100% 그대로)
             const openRecipeFromSearch = (recipe) => {
                 if (!recipe) return;
                 setActiveRecipeIndex(0);
                 setPopupRecipes([recipe]);
             };
-
-            const handleCopyRefTip = (refItem, copyKey) => {
-                const r = refItem || {};
-                const text = String(r.tipText || "").trim();
-                if (!text) { showRefToast("복사할 팁 내용이 없습니다."); return; }
-                copyRefTextToClipboard(text).then(ok => {
-                    if (!ok) { showRefToast("클립보드 복사에 실패했습니다."); return; }
-                    const key = copyKey || r.id || "ref";
-                    setRefCopiedKey(key);
-                    showRefToast("📋 클립보드에 복사됨!");
-                    setTimeout(() => { setRefCopiedKey(prev => prev === key ? "" : prev); }, 1800);
-                });
-            };
-
-            // 레시피 모달: '📚 관련 자료 보기' 버튼 클릭 시에만 limit=10으로 조회
-            const fetchRecipeReferences = (recipe) => {
-                const keyword = extractRecipeRefKeyword(recipe);
-                const seq = ++recipeRefSeqRef.current;
-                if (!keyword) {
-                    setRecipeRefState({ loading: false, loaded: true, error: "", totalMatched: 0, references: [], keyword: "" });
-                    return;
-                }
-                if (!webAppUrl) {
-                    setRecipeRefState({ loading: false, loaded: true, error: "웹앱 URL 연결 설정을 확인해 주세요.", totalMatched: 0, references: [], keyword });
-                    return;
-                }
-                setRecipeRefState({ loading: true, loaded: true, error: "", totalMatched: 0, references: [], keyword });
-                const sep = webAppUrl.includes("?") ? "&" : "?";
-                const params = "mode=references&q=" + encodeURIComponent(keyword) + "&limit=10";
-                fetch(`${webAppUrl}${sep}${params}&t=${new Date().getTime()}`)
-                    .then(res => res.json())
-                    .then(data => {
-                        if (seq !== recipeRefSeqRef.current) return;
-                        if (data && data.status === "success") {
-                            const refs = Array.isArray(data.references) ? data.references : [];
-                            setRecipeRefState({ loading: false, loaded: true, error: "", totalMatched: Number(data.totalMatched) || refs.length, references: refs, keyword });
-                        } else {
-                            setRecipeRefState({ loading: false, loaded: true, error: "관련 자료를 불러오지 못했습니다.", totalMatched: 0, references: [], keyword });
-                        }
-                    })
-                    .catch(() => {
-                        if (seq !== recipeRefSeqRef.current) return;
-                        setRecipeRefState({ loading: false, loaded: true, error: "관련 자료를 불러오는 중 네트워크 오류가 발생했습니다.", totalMatched: 0, references: [], keyword });
-                    });
-            };
-
-            // 레시피 모달의 '자료실에서 더 검색' → 레시피 팝업을 닫고 자료실 모달을 키워드와 함께 연다
-            const openReferencesFromRecipe = (keyword) => {
-                recipeRefSeqRef.current++;
-                setPopupRecipes([]);
-                setRecipeRefState({ loading: false, loaded: false, error: "", totalMatched: 0, references: [], keyword: "" });
-                openReferencesModal(keyword || "");
-            };
-            // ===== 📚 자료실 함수 (v4.3.4, 2026-12-24) END =====
+            // ===== 🔎 통합 검색 함수 (2026-12-24) END =====
 
             const handleCommentSubmit = () => {
                 if (!newComment.trim() || !selectedDate) return;
@@ -1432,7 +1239,6 @@
                                 <div className="text-[10px] text-slate-400 font-bold">Smart Kitchen System</div>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                                <button onClick={() => openReferencesModal("", "refs")} className="bg-teal-600 text-white px-2.5 sm:px-3 py-1.5 rounded-xl font-black text-xs shadow-sm hover:bg-teal-700 whitespace-nowrap">📚 자료실</button>
                                 <button onClick={() => { setInventoryModal(true); fetchInventoryData(); }} className="bg-emerald-600 text-white px-2.5 sm:px-3 py-1.5 rounded-xl font-black text-xs shadow-sm hover:bg-emerald-700 whitespace-nowrap">📦 입고 및 재고 관리</button>
                                 
                                 {currentUser === ADMIN_NAME && (
@@ -1458,8 +1264,8 @@
                         </div>
 
                         <div className="flex gap-2">
-                            <input className="flex-1 bg-slate-100 px-3 py-2 rounded-xl text-xs font-bold border outline-none" placeholder="메뉴·레시피·자료 통합 검색 (예: 제육, 굴, 수비드)" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} onKeyDown={e=>e.key==='Enter' && openReferencesModal(searchTerm)}/>
-                            <button onClick={()=>openReferencesModal(searchTerm)} className="bg-blue-600 text-white px-4 py-2 rounded-xl font-black text-xs">GO</button>
+                            <input className="flex-1 bg-slate-100 px-3 py-2 rounded-xl text-xs font-bold border outline-none" placeholder="메뉴·레시피 통합 검색 (예: 제육, 굴, 수비드)" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} onKeyDown={e=>e.key==='Enter' && openSearchModal(searchTerm)}/>
+                            <button onClick={()=>openSearchModal(searchTerm)} className="bg-blue-600 text-white px-4 py-2 rounded-xl font-black text-xs">GO</button>
                         </div>
                     </header>
 
@@ -2043,15 +1849,15 @@
                         </div>
                     )}
 
-                    {/* 🔎 통합 검색 · 자료실 모달 (v4.3.4 확장: 저장된 메뉴 이력 + 레시피 + 자료실 + 외부 딥링크) */}
-                    {referencesModal && (
+                    {/* 🔎 통합 검색 모달 (v4.3.4 확장: 저장된 메뉴 이력 + 레시피 + 외부 딥링크) */}
+                    {searchModal && (
                         <div className="modal-view">
                             <div className="flex justify-between items-center border-b pb-2 mb-2 shrink-0">
                                 <div className="min-w-0">
-                                    <h2 className="text-lg font-black italic text-teal-700">🔎 통합 검색 · 📚 자료실</h2>
-                                    <p className="text-[10px] font-bold text-slate-400">메뉴 이력·레시피·자료실을 한 번에 검색합니다. 메뉴·레시피는 입력 즉시 표시돼요.</p>
+                                    <h2 className="text-lg font-black italic text-teal-700">🔎 통합 검색</h2>
+                                    <p className="text-[10px] font-bold text-slate-400">저장된 메뉴 이력과 레시피를 한 번에 검색합니다. 입력 즉시 표시돼요.</p>
                                 </div>
-                                <button onClick={() => setReferencesModal(false)} className="text-3xl font-bold text-slate-400 px-1 leading-none">×</button>
+                                <button onClick={() => setSearchModal(false)} className="text-3xl font-bold text-slate-400 px-1 leading-none">×</button>
                             </div>
 
                             <div className="shrink-0 space-y-2 mb-2">
@@ -2063,21 +1869,20 @@
                                         placeholder="검색어 (예: 김치찌개, 굴, 수비드)"
                                         value={refQuery}
                                         onChange={e => { setRefQuery(e.target.value); setRecipeSearchLimit(30); }}
-                                        onKeyDown={e => e.key === "Enter" && fetchReferences({ q: refQuery, category: refCategory, limit: refLimit })}
+                                        onKeyDown={e => e.key === "Enter" && setLastRefQuery(refQuery.trim())}
                                     />
                                     {refQuery && (
                                         <button type="button" onClick={() => setRefQuery("")} className="bg-slate-200 text-slate-600 px-2.5 rounded-xl text-xs font-black shrink-0">지우기</button>
                                     )}
-                                    <button type="button" onClick={() => fetchReferences({ q: refQuery, category: refCategory, limit: refLimit })} className="bg-teal-600 text-white px-3 py-2.5 rounded-xl font-black text-xs shrink-0 hover:bg-teal-700">🔍 검색</button>
+                                    <button type="button" onClick={() => { setLastRefQuery(refQuery.trim()); setRecipeSearchLimit(30); }} className="bg-teal-600 text-white px-3 py-2.5 rounded-xl font-black text-xs shrink-0 hover:bg-teal-700">🔍 검색</button>
                                 </div>
 
-                                {/* 탭 칩: 전체 / 메뉴(N) / 레시피(N) / 자료실(N) — 자료실 분류 칩('전체' 버튼)과 구분해 role=tab 사용 */}
+                                {/* 탭 칩: 전체 / 메뉴(N) / 레시피(N) — role=tab 사용 */}
                                 <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="통합 검색 결과 보기">
                                     {[
                                         { key: "all", label: "전체" },
                                         { key: "menu", label: "🍽 메뉴(" + menuSearch.total + ")" },
-                                        { key: "recipe", label: "📖 레시피(" + recipeSearch.total + ")" },
-                                        { key: "refs", label: "📚 자료실(" + Number(refData.totalMatched || 0).toLocaleString() + ")" }
+                                        { key: "recipe", label: "📖 레시피(" + recipeSearch.total + ")" }
                                     ].map(t => {
                                         const active = refTab === t.key;
                                         return (
@@ -2095,60 +1900,10 @@
                                     })}
                                 </div>
 
-                                {/* 📚 자료실 컨트롤(분류 칩 → 외부 딥링크 → 결과 요약): 전체·자료실 탭에서 기존 그대로 */}
-                                {(refTab === "all" || refTab === "refs") && (
-                                    <React.Fragment>
-                                        <div className="flex flex-wrap gap-1.5">
-                                            {REF_CATEGORIES.map(cat => {
-                                                const active = refCategory === cat;
-                                                return (
-                                                    <button
-                                                        key={cat}
-                                                        type="button"
-                                                        onClick={() => { setRefCategory(cat); fetchReferences({ q: refQuery, category: cat, limit: refLimit }); }}
-                                                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-black transition-all ${active ? "bg-teal-600 text-white border-teal-600 shadow-sm" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}
-                                                    >
-                                                        {cat}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-
-                                        {/* 🔗 외부에서 더 찾아보기 (2026-12-24): refQuery || lastRefQuery 기준 — 유튜브·인스타·웹 검색 */}
-                                        <div className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
-                                            <ExternalSearchLinks keyword={refQuery.trim() || lastRefQuery.trim()} />
-                                        </div>
-
-                                        <div className="flex flex-wrap justify-between items-center gap-1 text-[11px] font-bold text-slate-500">
-                                            <span>검색 결과 <span className="text-teal-700 font-black">{Number(refData.totalMatched || 0).toLocaleString()}건</span> (표시 <span className="text-teal-700 font-black">{refData.references.length}건</span>)</span>
-                                            {isLoadingRefs ? (
-                                                <span className="text-teal-600 font-black">불러오는 중...</span>
-                                            ) : (
-                                                <span className="text-slate-400">{refQuery.trim() ? `‘${refQuery.trim()}’` : "전체"} · {refCategory}</span>
-                                            )}
-                                        </div>
-
-                                        {refData.hasMore && !isLoadingRefs && (
-                                            <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] font-bold text-amber-800 flex flex-wrap items-center justify-between gap-2">
-                                                <span className="leading-snug">전체 {Number(refData.totalMatched || 0).toLocaleString()}건 중 {refData.references.length}건만 표시 중입니다. 더 구체적인 검색어를 입력하거나 분류를 좁혀 주세요.</span>
-                                                {refData.limit < 100 && (
-                                                    <button type="button" onClick={() => { setRefLimit(100); fetchReferences({ q: refQuery, category: refCategory, limit: 100 }); }} className="bg-amber-500 text-white px-2.5 py-1 rounded-lg text-[11px] font-black shrink-0">표시 100건으로 늘리기</button>
-                                                )}
-                                            </div>
-                                        )}
-
-                                        {refError && (
-                                            <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-3 py-2 text-[11px] font-bold">{refError}</div>
-                                        )}
-                                    </React.Fragment>
-                                )}
-
-                                {/* 메뉴·레시피 탭에서도 외부 딥링크 3종 유지 */}
-                                {(refTab === "menu" || refTab === "recipe") && (
-                                    <div className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
-                                        <ExternalSearchLinks keyword={refQuery.trim() || lastRefQuery.trim()} />
-                                    </div>
-                                )}
+                                {/* 🔗 외부에서 더 찾아보기 (2026-12-24): refQuery || lastRefQuery 기준 — 유튜브·인스타·웹 검색 */}
+                                <div className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
+                                    <ExternalSearchLinks keyword={refQuery.trim() || lastRefQuery.trim()} />
+                                </div>
                             </div>
 
                             <div className="flex-1 overflow-y-auto space-y-3 pb-10">
@@ -2239,36 +1994,6 @@
                                     </section>
                                 )}
 
-                                {/* 📚 자료실 결과 카드 (기존 ReferenceCard 그대로) */}
-                                {(refTab === "all" || refTab === "refs") && (
-                                    <section className="space-y-2.5">
-                                        {refLoaded && refQuery.trim() !== lastLoadedRefQuery.trim() && (
-                                            <div data-ref-stale-banner="1" role="status" className="bg-yellow-50 border border-yellow-300 text-yellow-900 rounded-xl px-3 py-2 text-[11px] font-bold leading-snug">
-                                                검색어가 변경되었습니다. 엔터 또는 🔍 검색을 누르면 자료실도 갱신됩니다.
-                                            </div>
-                                        )}
-                                        <div className="flex flex-wrap items-center justify-between gap-1">
-                                            <span className="text-[11px] font-black text-teal-700">📚 자료실 <span className="text-teal-500">{Number(refData.totalMatched || 0).toLocaleString()}건</span></span>
-                                            {refTab === "all" && <span className="text-[10px] font-bold text-slate-400">엔터·🔍 검색으로 자료실 조회</span>}
-                                        </div>
-                                        {isLoadingRefs && refData.references.length === 0 ? (
-                                            <div className="text-center py-12 text-slate-400 font-bold text-xs">자료실을 불러오는 중...</div>
-                                        ) : refData.references.length === 0 ? (
-                                            <div className="text-center py-12 text-slate-400 font-bold text-xs">
-                                                {refQuery.trim() ? "검색 결과가 없습니다. 다른 검색어(2글자 이상)나 분류로 찾아보세요." : "표시할 자료가 없습니다."}
-                                            </div>
-                                        ) : (
-                                            refData.references.map((r, idx) => (
-                                                <ReferenceCard
-                                                    key={(r && r.id) ? r.id + "-" + idx : idx}
-                                                    refItem={r}
-                                                    copied={refCopiedKey === ((r && r.id) || "ref")}
-                                                    onCopy={(item) => handleCopyRefTip(item, (item && item.id) || "ref")}
-                                                />
-                                            ))
-                                        )}
-                                    </section>
-                                )}
                             </div>
                         </div>
                     )}
@@ -2311,76 +2036,11 @@
                                         {currentRecipe.tip && <div className="bg-orange-50 p-3 rounded-xl border border-orange-100 font-bold text-orange-950 text-xs">💡 {currentRecipe.tip}</div>}
                                         {currentRecipe.nutrition && <div className="bg-teal-50 p-3 rounded-xl border border-teal-100 font-bold text-teal-900 text-xs">📊 {currentRecipe.nutrition}</div>}
 
-                                        {/* 📚 관련 자료 보기 (v4.3.4) — 버튼 클릭 시에만 ?mode=references&limit=10 조회 */}
+                                        {/* 🔗 외부에서 더 찾아보기 (2026-12-24): extractRecipeRefKeyword(currentRecipe) 기준, API 호출 없이 즉시 생성 */}
                                         <div className="border-t border-slate-100 pt-3">
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <span className="text-[11px] font-black text-teal-700">📚 관련 자료 보기</span>
-                                                <div className="flex flex-wrap gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => fetchRecipeReferences(currentRecipe)}
-                                                        disabled={recipeRefState.loading}
-                                                        className="bg-teal-600 text-white px-3 py-1.5 rounded-xl font-black text-[11px] shadow-sm hover:bg-teal-700 disabled:opacity-50"
-                                                    >
-                                                        {recipeRefState.loading ? "찾는 중..." : (recipeRefState.loaded ? "🔄 다시 찾기" : "📚 관련 자료 보기")}
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openReferencesFromRecipe(recipeRefState.keyword || extractRecipeRefKeyword(currentRecipe))}
-                                                        className="bg-white text-teal-700 border border-teal-300 px-3 py-1.5 rounded-xl font-black text-[11px] hover:bg-teal-50"
-                                                    >
-                                                        📚 자료실에서 더 검색
-                                                    </button>
-                                                </div>
-                                            </div>
-                                            {/* 🔗 외부에서 더 찾아보기 (2026-12-24): extractRecipeRefKeyword(currentRecipe) 기준, API 호출 없이 즉시 생성 */}
-                                            <div className="mt-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
+                                            <div className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2">
                                                 <ExternalSearchLinks keyword={extractRecipeRefKeyword(currentRecipe)} />
                                             </div>
-                                            {recipeRefState.loaded && (
-                                                recipeRefState.error ? (
-                                                    <div className="mt-2 bg-red-50 border border-red-200 text-red-700 rounded-xl px-3 py-2 text-[11px] font-bold">{recipeRefState.error}</div>
-                                                ) : recipeRefState.references.length === 0 ? (
-                                                    <div className="mt-2 bg-slate-50 border border-slate-200 text-slate-500 rounded-xl px-3 py-2 text-[11px] font-bold leading-snug">
-                                                        {recipeRefState.keyword ? `‘${recipeRefState.keyword}’로 찾은 관련 자료가 없습니다.` : "검색할 레시피 이름이 없습니다."} ‘자료실에서 더 검색’으로 키워드를 바꿔 찾아보세요.
-                                                    </div>
-                                                ) : (
-                                                    <div className="mt-2 space-y-2">
-                                                        <div className="text-[10px] font-bold text-slate-400">
-                                                            ‘{recipeRefState.keyword}’ 검색 결과 {Number(recipeRefState.totalMatched || 0).toLocaleString()}건 중 {recipeRefState.references.length}건 표시
-                                                        </div>
-                                                        {recipeRefState.references.map((r, idx) => {
-                                                            const copyKey = "recipe-" + ((r && r.id) || idx);
-                                                            const rawUrl = String((r && r.url) || "").trim();
-                                                            const safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
-                                                            return (
-                                                                <div key={copyKey + "-" + idx} className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
-                                                                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                                                                        <span className="text-[10px] font-black text-slate-400">{r.id}</span>
-                                                                        <ReferenceStatusBadge badge={r.statusBadge || r.status} />
-                                                                        {r.category && <span className="inline-block px-1.5 py-0.5 rounded-md border border-teal-200 bg-white text-teal-700 text-[10px] font-black leading-none whitespace-nowrap">{r.category}</span>}
-                                                                    </div>
-                                                                    <div className="text-xs font-black text-slate-800 leading-snug mb-1 break-words">{r.title}</div>
-                                                                    {r.principle && <div className="text-[11px] font-semibold text-slate-600 leading-relaxed whitespace-pre-wrap break-words mb-1">{r.principle}</div>}
-                                                                    {r.caution && <div className="text-[11px] font-bold text-orange-900 bg-orange-50 border border-orange-200 rounded-lg px-2 py-1 mb-1 whitespace-pre-wrap break-words">⚠️ 주의: {r.caution}</div>}
-                                                                    <div className="flex flex-wrap gap-1.5">
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => handleCopyRefTip(r, copyKey)}
-                                                                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition-all ${refCopiedKey === copyKey ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"}`}
-                                                                        >
-                                                                            {refCopiedKey === copyKey ? "✓ 복사됨!" : "📋 팁 복사"}
-                                                                        </button>
-                                                                        {safeUrl && (
-                                                                            <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1 rounded-lg text-[10px] font-black border border-indigo-200 bg-indigo-50 text-indigo-700 no-underline">🔗 원본 링크</a>
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                )
-                                            )}
                                         </div>
                                     </div>
                                 </div>
@@ -2388,7 +2048,7 @@
                         </div>
                     )}
 
-                    {/* 📋 자료실 팁 복사 토스트 (v4.3.4) */}
+                    {/* 📋 검색 안내 토스트 */}
                     {refToast && (
                         <div className="fixed left-1/2 -translate-x-1/2 bottom-6 z-[2000] bg-slate-900 text-white text-xs font-black px-4 py-2.5 rounded-2xl shadow-2xl pointer-events-none whitespace-nowrap">
                             {refToast}
