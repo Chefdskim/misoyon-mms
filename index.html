@@ -427,6 +427,19 @@
             });
         };
 
+        // ===== 🧺 세탁물 · 🍚 잔반 관리 헬퍼 (v4.3.5, 2026-12-30) START =====
+        const KR_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+        const weekdayKr = (dateStr) => {
+            const s = String(dateStr || "");
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "";
+            const p = s.split("-");
+            const d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12));
+            return KR_WEEKDAYS[d.getUTCDay()] || "";
+        };
+        const numOrBlankStr = (v) => (v === null || v === undefined || v === "" ? "" : String(v));
+        const EMPTY_LAUNDRY_TOTALS = { cookOut: 0, cookIn: 0, apronOut: 0, apronIn: 0, linenOut: 0, linenIn: 0 };
+        // ===== 🧺 세탁물 · 🍚 잔반 관리 헬퍼 END =====
+
         const formatImageUrl = (url) => {
             if (!url) return "";
             const match1 = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
@@ -589,6 +602,38 @@
             const [receiptList, setReceiptList] = useState([]);
             const [isUploading, setIsUploading] = useState(false);
             const [isLoadingInv, setIsLoadingInv] = useState(false);
+
+            // ===== 🧺 세탁물 · 🍚 잔반 관리 상태 (v4.3.5, 2026-12-30) =====
+            const [laundryModal, setLaundryModal] = useState(false);
+            const [laundryMonth, setLaundryMonth] = useState(() => getTodayStr().slice(0, 7));
+            const [laundryRecords, setLaundryRecords] = useState([]);
+            const [laundryWeeks, setLaundryWeeks] = useState([]);
+            const [laundryTotals, setLaundryTotals] = useState(EMPTY_LAUNDRY_TOTALS);
+            const [laundryLoading, setLaundryLoading] = useState(false);
+            const [laundryForm, setLaundryForm] = useState({ date: getTodayStr(), cookOut: "", cookIn: "", apronOut: "", apronIn: "", linenOut: "", linenIn: "", note: "" });
+            const [laundrySaving, setLaundrySaving] = useState(false);
+            const [laundryMailTo, setLaundryMailTo] = useState(() => localStorage.getItem("misoyon_laundry_mail_to") || "");
+            const [laundrySending, setLaundrySending] = useState(false);
+            const [laundryExporting, setLaundryExporting] = useState(false);
+            const [laundryLastLink, setLaundryLastLink] = useState(null);
+
+            const [foodwasteModal, setFoodwasteModal] = useState(false);
+            const [foodwasteMonth, setFoodwasteMonth] = useState(() => getTodayStr().slice(0, 7));
+            const [foodwasteRecords, setFoodwasteRecords] = useState([]);
+            const [foodwasteWeeks, setFoodwasteWeeks] = useState([]);
+            const [foodwasteTotalL, setFoodwasteTotalL] = useState(0);
+            const [foodwasteLoading, setFoodwasteLoading] = useState(false);
+            const [foodwasteForm, setFoodwasteForm] = useState({ date: getTodayStr(), liters: "", binCount: "", aiEstimatedL: "", aiReason: "", note: "" });
+            const [foodwastePhotoBase64, setFoodwastePhotoBase64] = useState("");
+            const [foodwastePhotoPreview, setFoodwastePhotoPreview] = useState("");
+            const [foodwasteAnalyzing, setFoodwasteAnalyzing] = useState(false);
+            const [foodwasteAnalysis, setFoodwasteAnalysis] = useState(null);
+            const [foodwasteAnalysisError, setFoodwasteAnalysisError] = useState("");
+            const [foodwasteSaving, setFoodwasteSaving] = useState(false);
+            const [foodwasteMailTo, setFoodwasteMailTo] = useState(() => localStorage.getItem("misoyon_foodwaste_mail_to") || "");
+            const [foodwasteSending, setFoodwasteSending] = useState(false);
+            const [foodwasteExporting, setFoodwasteExporting] = useState(false);
+            const [foodwasteLastLink, setFoodwasteLastLink] = useState(null);
 
             // ===== 🔎 통합 검색 상태 (2026-12-24) =====
             const [searchModal, setSearchModal] = useState(false);
@@ -980,6 +1025,264 @@
                 });
             };
 
+            // ===== 🧺 세탁물 · 🍚 잔반 관리 함수 (v4.3.5, 2026-12-30) START =====
+            const MONTHLY_LOG_LABEL = { laundry: "세탁물 관리대장", foodwaste: "잔반 관리대장" };
+
+            const postWebAppJson = (payload) => fetch(webAppUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain' },
+                body: JSON.stringify(payload)
+            }).then(res => res.json());
+
+            const applyServerMailTo = (kind, serverTo) => {
+                if (!serverTo) return;
+                if (kind === "laundry") {
+                    setLaundryMailTo(prev => {
+                        if (prev && prev.trim()) return prev;
+                        localStorage.setItem("misoyon_laundry_mail_to", serverTo);
+                        return serverTo;
+                    });
+                } else {
+                    setFoodwasteMailTo(prev => {
+                        if (prev && prev.trim()) return prev;
+                        localStorage.setItem("misoyon_foodwaste_mail_to", serverTo);
+                        return serverTo;
+                    });
+                }
+            };
+
+            const fetchLaundryLogs = (monthOverride) => {
+                if (!webAppUrl) return;
+                const m = monthOverride || laundryMonth;
+                setLaundryLoading(true);
+                const sep = webAppUrl.includes('?') ? '&' : '?';
+                fetch(`${webAppUrl}${sep}mode=laundry_logs&month=${encodeURIComponent(m)}&t=${new Date().getTime()}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        setLaundryLoading(false);
+                        if (data && data.status === "success") {
+                            setLaundryRecords(Array.isArray(data.records) ? data.records : []);
+                            setLaundryWeeks(Array.isArray(data.weeks) ? data.weeks : []);
+                            setLaundryTotals(data.totals || EMPTY_LAUNDRY_TOTALS);
+                            applyServerMailTo("laundry", data.lastMailTo);
+                        } else {
+                            alert("세탁물 기록을 불러오지 못했습니다: " + ((data && data.message) || "오류"));
+                        }
+                    })
+                    .catch(() => { setLaundryLoading(false); alert("세탁물 기록을 불러오지 못했습니다. (네트워크 오류)"); });
+            };
+
+            const handleLaundryDateChange = (dateStr) => {
+                const d = dateStr || "";
+                const found = laundryRecords.find(r => r.date === d);
+                setLaundryForm(found ? {
+                    date: d,
+                    cookOut: numOrBlankStr(found.cookOut),
+                    cookIn: numOrBlankStr(found.cookIn),
+                    apronOut: numOrBlankStr(found.apronOut),
+                    apronIn: numOrBlankStr(found.apronIn),
+                    linenOut: numOrBlankStr(found.linenOut),
+                    linenIn: numOrBlankStr(found.linenIn),
+                    note: found.note || ""
+                } : { date: d, cookOut: "", cookIn: "", apronOut: "", apronIn: "", linenOut: "", linenIn: "", note: "" });
+            };
+
+            const handleSaveLaundry = () => {
+                if (!webAppUrl) return alert("URL 연결 설정을 확인해 주세요.");
+                if (!laundryForm.date) return alert("날짜를 선택해 주세요.");
+                const keys = [["cookOut", "조리복 출"], ["cookIn", "조리복 입"], ["apronOut", "앞치마 출"], ["apronIn", "앞치마 입"], ["linenOut", "린넨류 출"], ["linenIn", "린넨류 입"]];
+                const payload = { action: "save_laundry_log", date: laundryForm.date, note: laundryForm.note || "", author: currentUser };
+                for (let i = 0; i < keys.length; i++) {
+                    const k = keys[i][0];
+                    const label = keys[i][1];
+                    const rawVal = laundryForm[k];
+                    const raw = String(rawVal === null || rawVal === undefined ? "" : rawVal).trim();
+                    if (raw === "") { payload[k] = ""; continue; }
+                    const n = Number(raw);
+                    if (!isFinite(n) || n < 0) return alert(label + " 수량은 0 이상의 숫자만 입력해 주세요.");
+                    payload[k] = n;
+                }
+                setLaundrySaving(true);
+                postWebAppJson(payload)
+                    .then(data => {
+                        setLaundrySaving(false);
+                        if (data && data.status === "success") {
+                            alert(`[${laundryForm.date}] 세탁물 기록이 ${data.updated ? "수정" : "저장"}되었습니다.`);
+                            const savedMonth = laundryForm.date.slice(0, 7);
+                            if (savedMonth !== laundryMonth) { setLaundryMonth(savedMonth); fetchLaundryLogs(savedMonth); }
+                            else fetchLaundryLogs(laundryMonth);
+                        } else alert("저장 실패: " + ((data && data.message) || "오류"));
+                    })
+                    .catch(() => { setLaundrySaving(false); alert("저장 중 네트워크 오류가 발생했습니다."); });
+            };
+
+            const fetchFoodwasteLogs = (monthOverride) => {
+                if (!webAppUrl) return;
+                const m = monthOverride || foodwasteMonth;
+                setFoodwasteLoading(true);
+                const sep = webAppUrl.includes('?') ? '&' : '?';
+                fetch(`${webAppUrl}${sep}mode=foodwaste_logs&month=${encodeURIComponent(m)}&t=${new Date().getTime()}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        setFoodwasteLoading(false);
+                        if (data && data.status === "success") {
+                            setFoodwasteRecords(Array.isArray(data.records) ? data.records : []);
+                            setFoodwasteWeeks(Array.isArray(data.weeks) ? data.weeks : []);
+                            setFoodwasteTotalL(Number(data.totalL) || 0);
+                            applyServerMailTo("foodwaste", data.lastMailTo);
+                        } else {
+                            alert("잔반 기록을 불러오지 못했습니다: " + ((data && data.message) || "오류"));
+                        }
+                    })
+                    .catch(() => { setFoodwasteLoading(false); alert("잔반 기록을 불러오지 못했습니다. (네트워크 오류)"); });
+            };
+
+            const handleFoodwasteDateChange = (dateStr) => {
+                const d = dateStr || "";
+                const found = foodwasteRecords.find(r => r.date === d);
+                setFoodwasteAnalysis(null);
+                setFoodwasteAnalysisError("");
+                setFoodwastePhotoBase64("");
+                setFoodwastePhotoPreview("");
+                if (found) {
+                    setFoodwasteForm({
+                        date: d,
+                        liters: numOrBlankStr(found.liters),
+                        binCount: numOrBlankStr(found.binCount),
+                        aiEstimatedL: numOrBlankStr(found.aiEstimatedL),
+                        aiReason: found.aiReason || "",
+                        note: found.note || ""
+                    });
+                    if (found.photoUrl) setFoodwastePhotoPreview(formatImageUrl(found.photoUrl));
+                } else {
+                    setFoodwasteForm({ date: d, liters: "", binCount: "", aiEstimatedL: "", aiReason: "", note: "" });
+                }
+            };
+
+            const handleFoodwastePhoto = async (e) => {
+                const file = e.target && e.target.files ? e.target.files[0] : null;
+                if (!file) return;
+                setFoodwasteAnalysis(null);
+                setFoodwasteAnalysisError("");
+                try {
+                    const base64 = await compressImage(file, 1280, 0.7);
+                    if (!base64) {
+                        alert("사진을 읽지 못했습니다. 다시 촬영해 주세요.");
+                        e.target.value = "";
+                        return;
+                    }
+                    setFoodwastePhotoBase64(base64);
+                    setFoodwastePhotoPreview(`data:image/jpeg;base64,${base64}`);
+                    setFoodwasteAnalyzing(true);
+                    postWebAppJson({ action: "analyze_foodwaste_photo", imageBase64: base64, mimeType: "image/jpeg" })
+                        .then(data => {
+                            setFoodwasteAnalyzing(false);
+                            if (data && data.status === "success" && data.analysis) {
+                                const a = data.analysis;
+                                setFoodwasteAnalysis(a);
+                                setFoodwasteForm(prev => ({
+                                    ...prev,
+                                    liters: (a.estimatedLiters !== undefined && a.estimatedLiters !== null) ? String(a.estimatedLiters) : prev.liters,
+                                    binCount: (a.binCount !== undefined && a.binCount !== null) ? String(a.binCount) : prev.binCount,
+                                    aiEstimatedL: (a.estimatedLiters !== undefined && a.estimatedLiters !== null) ? String(a.estimatedLiters) : prev.aiEstimatedL,
+                                    aiReason: a.reason || prev.aiReason
+                                }));
+                            } else {
+                                setFoodwasteAnalysisError((data && data.message) || "AI 분석에 실패했습니다. 직접 입력해 주세요.");
+                            }
+                        })
+                        .catch(() => {
+                            setFoodwasteAnalyzing(false);
+                            setFoodwasteAnalysisError("AI 분석 중 네트워크 오류가 발생했습니다. 직접 입력해 주세요.");
+                        });
+                } catch (err) {
+                    setFoodwasteAnalyzing(false);
+                    alert("사진 처리 중 오류가 발생했습니다.");
+                }
+                e.target.value = "";
+            };
+
+            const handleSaveFoodwaste = () => {
+                if (!webAppUrl) return alert("URL 연결 설정을 확인해 주세요.");
+                if (!foodwasteForm.date) return alert("날짜를 선택해 주세요.");
+                const litersRaw = String(foodwasteForm.liters === null || foodwasteForm.liters === undefined ? "" : foodwasteForm.liters).trim();
+                if (litersRaw === "") return alert("잔반량(L)을 입력해 주세요. 사진을 찍으면 AI 추정값이 자동으로 들어갑니다.");
+                const liters = Number(litersRaw);
+                if (!isFinite(liters) || liters < 0) return alert("잔반량(L)은 0 이상의 숫자만 입력해 주세요.");
+                const binsRaw = String(foodwasteForm.binCount === null || foodwasteForm.binCount === undefined ? "" : foodwasteForm.binCount).trim();
+                const bins = binsRaw === "" ? "" : Number(binsRaw);
+                if (bins !== "" && (!isFinite(bins) || bins < 0)) return alert("통수는 0 이상의 숫자만 입력해 주세요.");
+                const aiRaw = String(foodwasteForm.aiEstimatedL === null || foodwasteForm.aiEstimatedL === undefined ? "" : foodwasteForm.aiEstimatedL).trim();
+                const aiVal = aiRaw === "" ? "" : Number(aiRaw);
+                if (aiVal !== "" && (!isFinite(aiVal) || aiVal < 0)) return alert("AI 추정값이 올바르지 않습니다.");
+                setFoodwasteSaving(true);
+                postWebAppJson({
+                    action: "save_foodwaste_log",
+                    date: foodwasteForm.date,
+                    liters: liters,
+                    binCount: bins,
+                    aiEstimatedL: aiVal,
+                    aiReason: foodwasteForm.aiReason || "",
+                    note: foodwasteForm.note || "",
+                    photoBase64: foodwastePhotoBase64 || "",
+                    author: currentUser
+                })
+                    .then(data => {
+                        setFoodwasteSaving(false);
+                        if (data && data.status === "success") {
+                            let msg = `[${foodwasteForm.date}] 잔반 기록이 ${data.updated ? "수정" : "저장"}되었습니다.`;
+                            if (data.photoWarning) msg += "\n(사진 저장 참고: " + data.photoWarning + ")";
+                            alert(msg);
+                            setFoodwastePhotoBase64("");
+                            setFoodwastePhotoPreview("");
+                            setFoodwasteAnalysis(null);
+                            setFoodwasteAnalysisError("");
+                            setFoodwasteForm(prev => ({ ...prev, liters: "", binCount: "", aiEstimatedL: "", aiReason: "", note: "" }));
+                            const savedMonth = foodwasteForm.date.slice(0, 7);
+                            if (savedMonth !== foodwasteMonth) { setFoodwasteMonth(savedMonth); fetchFoodwasteLogs(savedMonth); }
+                            else fetchFoodwasteLogs(foodwasteMonth);
+                        } else alert("저장 실패: " + ((data && data.message) || "오류"));
+                    })
+                    .catch(() => { setFoodwasteSaving(false); alert("저장 중 네트워크 오류가 발생했습니다."); });
+            };
+
+            const handleSendMonthlyMail = (kind, month, to, setSending, setMailToState) => {
+                if (!webAppUrl) return alert("URL 연결 설정을 확인해 주세요.");
+                const email = String(to || "").trim();
+                if (!email) return alert("받는 사람 이메일을 입력해 주세요.");
+                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return alert("이메일 형식이 올바르지 않습니다.");
+                const parts = String(month || "").split("-");
+                if (parts.length !== 2) return alert("월을 선택해 주세요.");
+                const label = MONTHLY_LOG_LABEL[kind] || "관리대장";
+                if (!confirm(`[${parts[0]}년 ${Number(parts[1])}월 ${label}] 엑셀(.xlsx) 파일을 만들어 아래 주소로 메일을 보낼까요?\n\n받는 사람: ${email}`)) return;
+                setSending(true);
+                postWebAppJson({ action: "export_mail_monthly_log", kind: kind, month: month, to: email })
+                    .then(data => {
+                        setSending(false);
+                        if (data && data.status === "success") {
+                            alert(`메일 발송 완료!\n받는 사람: ${data.to}\n첨부: ${data.fileName}`);
+                            localStorage.setItem(kind === "laundry" ? "misoyon_laundry_mail_to" : "misoyon_foodwaste_mail_to", email);
+                            if (setMailToState) setMailToState(email);
+                        } else alert("메일 발송 실패: " + ((data && data.message) || "오류"));
+                    })
+                    .catch(() => { setSending(false); alert("메일 발송 중 네트워크 오류가 발생했습니다."); });
+            };
+
+            const handleDownloadMonthlyXlsx = (kind, month, setBusy, setLink) => {
+                if (!webAppUrl) return alert("URL 연결 설정을 확인해 주세요.");
+                if (!month) return alert("월을 선택해 주세요.");
+                setBusy(true);
+                setLink(null);
+                postWebAppJson({ action: "download_monthly_log_xlsx", kind: kind, month: month })
+                    .then(data => {
+                        setBusy(false);
+                        if (data && data.status === "success") setLink(data);
+                        else alert("엑셀 생성 실패: " + ((data && data.message) || "오류"));
+                    })
+                    .catch(() => { setBusy(false); alert("엑셀 생성 중 네트워크 오류가 발생했습니다."); });
+            };
+            // ===== 🧺 세탁물 · 🍚 잔반 관리 함수 END =====
+
             // ===== 🔎 통합 검색 함수 (2026-12-24) START =====
             const showRefToast = (msg) => {
                 setRefToast(msg);
@@ -1235,11 +1538,13 @@
                     <header className="flex flex-col px-4 py-3 bg-white border-b gap-3 shrink-0">
                         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                             <div>
-                                <h1 className="text-xl font-black italic tracking-tighter">Mise-On <span className="text-blue-600 text-xs not-italic">v4.3.4</span></h1>
+                                <h1 className="text-xl font-black italic tracking-tighter">Mise-On <span className="text-blue-600 text-xs not-italic">v4.3.5</span></h1>
                                 <div className="text-[10px] text-slate-400 font-bold">Smart Kitchen System</div>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                                 <button onClick={() => { setInventoryModal(true); fetchInventoryData(); }} className="bg-emerald-600 text-white px-2.5 sm:px-3 py-1.5 rounded-xl font-black text-xs shadow-sm hover:bg-emerald-700 whitespace-nowrap">📦 입고 및 재고 관리</button>
+                                <button onClick={() => { setLaundryModal(true); fetchLaundryLogs(); }} className="bg-sky-600 text-white px-2.5 sm:px-3 py-1.5 rounded-xl font-black text-xs shadow-sm hover:bg-sky-700 whitespace-nowrap">🧺 세탁물 관리</button>
+                                <button onClick={() => { setFoodwasteModal(true); fetchFoodwasteLogs(); }} className="bg-orange-500 text-white px-2.5 sm:px-3 py-1.5 rounded-xl font-black text-xs shadow-sm hover:bg-orange-600 whitespace-nowrap">🍚 잔반 관리</button>
                                 
                                 {currentUser === ADMIN_NAME && (
                                     <>
@@ -1661,6 +1966,334 @@
                                         </table>
                                     )}
                                 </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* 🧺 세탁물 관리 모달 (v4.3.5, 2026-12-30) */}
+                    {laundryModal && (
+                        <div className="modal-view bg-slate-100 overflow-y-auto">
+                            <div className="flex justify-between items-center gap-2 mb-3 bg-white p-4 rounded-2xl border shadow-sm shrink-0">
+                                <div className="min-w-0 flex-1">
+                                    <h2 className="text-lg font-black text-sky-700 italic">🧺 세탁물 관리</h2>
+                                    <p className="text-[10px] font-bold text-slate-400">조리복·앞치마·린넨류 출/입 기록 → 시트 자동 저장 · 월별 엑셀 메일 발송</p>
+                                </div>
+                                <div className="flex gap-1.5 items-center shrink-0">
+                                    <button onClick={() => fetchLaundryLogs(laundryMonth)} className="bg-slate-800 text-white px-2.5 py-1.5 rounded-xl text-xs font-black whitespace-nowrap">🔄 새로고침</button>
+                                    <button onClick={() => setLaundryModal(false)} className="text-2xl font-bold text-slate-400 px-1">×</button>
+                                </div>
+                            </div>
+
+                            <div className="bg-white p-4 rounded-2xl border shadow-sm mb-3 space-y-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <div>
+                                        <div className="text-[10px] font-black text-slate-400 mb-1">날짜</div>
+                                        <input type="date" className="border rounded-lg px-2 py-1.5 text-xs font-bold" value={laundryForm.date}
+                                            onChange={e => handleLaundryDateChange(e.target.value)} />
+                                    </div>
+                                    <div className="text-xs font-black text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1.5 mt-4">
+                                        {laundryForm.date ? weekdayKr(laundryForm.date) + "요일" : "-"}
+                                        {laundryRecords.some(r => r.date === laundryForm.date) ? " · 기존 기록 수정" : " · 새 기록"}
+                                    </div>
+                                </div>
+                                <div className="space-y-2">
+                                    {[["조리복", "cookOut", "cookIn"], ["앞치마", "apronOut", "apronIn"], ["린넨류", "linenOut", "linenIn"]].map(([label, outKey, inKey]) => (
+                                        <div key={outKey} className="flex items-center gap-2 bg-slate-50 p-2 rounded-xl border">
+                                            <div className="w-14 text-xs font-black text-slate-700 shrink-0">{label}</div>
+                                            <div className="flex-1 flex items-center gap-1.5">
+                                                <span className="text-[10px] font-black text-rose-500 shrink-0">출</span>
+                                                <input type="number" min="0" step="1" inputMode="numeric" placeholder="0"
+                                                    className="w-full px-2 py-1.5 rounded-lg border text-xs font-bold text-center outline-none focus:border-sky-500 bg-white"
+                                                    value={laundryForm[outKey]} onChange={e => setLaundryForm(prev => ({ ...prev, [outKey]: e.target.value }))} />
+                                            </div>
+                                            <div className="flex-1 flex items-center gap-1.5">
+                                                <span className="text-[10px] font-black text-blue-600 shrink-0">입</span>
+                                                <input type="number" min="0" step="1" inputMode="numeric" placeholder="0"
+                                                    className="w-full px-2 py-1.5 rounded-lg border text-xs font-bold text-center outline-none focus:border-sky-500 bg-white"
+                                                    value={laundryForm[inKey]} onChange={e => setLaundryForm(prev => ({ ...prev, [inKey]: e.target.value }))} />
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <input type="text" placeholder="비고 (예: 주말 지연, 교체 요청 등)" className="w-full px-2.5 py-2 rounded-lg border text-xs font-bold outline-none focus:border-sky-500"
+                                    value={laundryForm.note} onChange={e => setLaundryForm(prev => ({ ...prev, note: e.target.value }))} />
+                                <button onClick={handleSaveLaundry} disabled={laundrySaving}
+                                    className="w-full bg-sky-600 text-white py-2.5 rounded-xl font-black text-xs shadow-sm hover:bg-sky-700 disabled:opacity-50">
+                                    {laundrySaving ? "저장 중..." : "💾 세탁물 기록 저장 (" + laundryForm.date + ")"}
+                                </button>
+                            </div>
+
+                            <div className="bg-white p-4 rounded-2xl border shadow-sm mb-3 space-y-2">
+                                <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+                                    <span className="text-xs font-black text-slate-700">📅 {laundryMonth.replace("-", "년 ")}월 기록</span>
+                                    <input type="month" className="border rounded-lg px-2 py-1 text-xs font-bold" value={laundryMonth}
+                                        onChange={e => { const mv = e.target.value; if (!mv) return; setLaundryMonth(mv); fetchLaundryLogs(mv); }} />
+                                </div>
+                                {laundryLoading ? (
+                                    <div className="text-center text-xs text-slate-400 font-bold py-4">불러오는 중...</div>
+                                ) : (
+                                    <>
+                                        <div className="grid grid-cols-3 gap-2">
+                                            {[["조리복", laundryTotals.cookOut, laundryTotals.cookIn], ["앞치마", laundryTotals.apronOut, laundryTotals.apronIn], ["린넨류", laundryTotals.linenOut, laundryTotals.linenIn]].map(([label, outV, inV]) => (
+                                                <div key={label} className="bg-slate-50 border rounded-xl p-2 text-center">
+                                                    <div className="text-[10px] font-black text-slate-500">{label} 월 합계</div>
+                                                    <div className="text-[10px] font-bold text-rose-500">출 {Number(outV) || 0}</div>
+                                                    <div className="text-sm font-black text-blue-700">입 {Number(inV) || 0}</div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                        <div className="space-y-1">
+                                            {laundryWeeks.map((w, wi) => (
+                                                <div key={wi} className="flex items-center justify-between gap-2 bg-slate-50 border rounded-lg px-2.5 py-1.5 text-[11px] font-bold">
+                                                    <span className="text-slate-600 font-black shrink-0">{w.label} <span className="text-slate-400 font-bold">({w.rangeLabel})</span></span>
+                                                    <span className="text-slate-700 text-right">입고합계 · 조리복 <b className="text-blue-700">{Number(w.totals && w.totals.cookIn) || 0}</b> / 앞치마 <b className="text-blue-700">{Number(w.totals && w.totals.apronIn) || 0}</b> / 린넨류 <b className="text-blue-700">{Number(w.totals && w.totals.linenIn) || 0}</b></span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                        <div className="overflow-x-auto border rounded-xl">
+                                            <table className="w-full text-left border-collapse min-w-[560px]">
+                                                <thead>
+                                                    <tr className="bg-slate-50 text-[10px] font-black text-slate-500 border-b">
+                                                        <th className="p-2">날짜</th>
+                                                        <th className="p-2">요일</th>
+                                                        <th className="p-1 text-center">조리복 출</th>
+                                                        <th className="p-1 text-center">조리복 입</th>
+                                                        <th className="p-1 text-center">앞치마 출</th>
+                                                        <th className="p-1 text-center">앞치마 입</th>
+                                                        <th className="p-1 text-center">린넨류 출</th>
+                                                        <th className="p-1 text-center">린넨류 입</th>
+                                                        <th className="p-2">비고</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y text-[11px] font-bold">
+                                                    {laundryRecords.length === 0 ? (
+                                                        <tr><td colSpan="9" className="p-4 text-center text-slate-400">이 달에 저장된 세탁물 기록이 없습니다.</td></tr>
+                                                    ) : laundryRecords.map(r => (
+                                                        <tr key={r.date} className="hover:bg-sky-50 cursor-pointer" onClick={() => handleLaundryDateChange(r.date)}>
+                                                            <td className="p-2 text-slate-700 whitespace-nowrap">{r.date}</td>
+                                                            <td className="p-2 text-slate-500">{r.weekday}</td>
+                                                            <td className="p-1 text-center">{r.cookOut === "" ? "-" : r.cookOut}</td>
+                                                            <td className="p-1 text-center text-blue-700">{r.cookIn === "" ? "-" : r.cookIn}</td>
+                                                            <td className="p-1 text-center">{r.apronOut === "" ? "-" : r.apronOut}</td>
+                                                            <td className="p-1 text-center text-blue-700">{r.apronIn === "" ? "-" : r.apronIn}</td>
+                                                            <td className="p-1 text-center">{r.linenOut === "" ? "-" : r.linenOut}</td>
+                                                            <td className="p-1 text-center text-blue-700">{r.linenIn === "" ? "-" : r.linenIn}</td>
+                                                            <td className="p-2 text-slate-500 truncate max-w-[120px]">{r.note || "-"}</td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <div className="text-[10px] text-slate-400 font-bold">※ 행을 누르면 위 입력칸에 불러옵니다. 같은 날짜에 다시 저장하면 덮어씁니다. 입고합계는 '입'만 합산합니다.</div>
+                                    </>
+                                )}
+                            </div>
+
+                            <div className="bg-white p-4 rounded-2xl border shadow-sm mb-10 space-y-2">
+                                <div className="text-xs font-black text-slate-700 border-b pb-2">📧 월별 엑셀(.xlsx) 메일 발송 · 다운로드</div>
+                                <div className="flex gap-2">
+                                    <input type="month" className="border rounded-lg px-2 py-1.5 text-xs font-bold shrink-0" value={laundryMonth}
+                                        onChange={e => { const mv = e.target.value; if (!mv) return; setLaundryMonth(mv); fetchLaundryLogs(mv); }} />
+                                    <input type="email" inputMode="email" placeholder="받는 사람 이메일" className="flex-1 min-w-0 w-full border rounded-lg px-2.5 py-1.5 text-xs font-bold outline-none focus:border-sky-500"
+                                        value={laundryMailTo} onChange={e => setLaundryMailTo(e.target.value)} />
+                                </div>
+                                <div className="text-[10px] text-slate-400 font-bold">{laundryMonth.replace("-", "년 ")}월 세탁물관리대장(주간 입고합계 SUM 수식, 샘플 양식)을 만들어 보내 드립니다.</div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <button onClick={() => handleSendMonthlyMail("laundry", laundryMonth, laundryMailTo, setLaundrySending, setLaundryMailTo)} disabled={laundrySending}
+                                        className="bg-emerald-600 text-white py-2.5 rounded-xl font-black text-xs shadow-sm hover:bg-emerald-700 disabled:opacity-50">
+                                        {laundrySending ? "발송 중..." : "📧 엑셀 메일 발송"}
+                                    </button>
+                                    <button onClick={() => handleDownloadMonthlyXlsx("laundry", laundryMonth, setLaundryExporting, setLaundryLastLink)} disabled={laundryExporting}
+                                        className="bg-indigo-600 text-white py-2.5 rounded-xl font-black text-xs shadow-sm hover:bg-indigo-700 disabled:opacity-50">
+                                        {laundryExporting ? "생성 중..." : "⬇️ 엑셀 파일만 받기"}
+                                    </button>
+                                </div>
+                                {laundryLastLink && (
+                                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-[11px] font-bold text-indigo-800 space-y-1">
+                                        <div>✅ 생성 완료: {laundryLastLink.fileName}</div>
+                                        <div className="flex gap-2 flex-wrap">
+                                            <a href={laundryLastLink.downloadUrl} target="_blank" rel="noopener noreferrer" className="bg-indigo-600 text-white px-2.5 py-1.5 rounded-lg no-underline font-black">⬇️ 다운로드</a>
+                                            <a href={laundryLastLink.viewUrl} target="_blank" rel="noopener noreferrer" className="bg-white text-indigo-700 border border-indigo-300 px-2.5 py-1.5 rounded-lg no-underline font-black">🔗 드라이브에서 보기</a>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* 🍚 잔반 관리 모달 (v4.3.5, 2026-12-30) */}
+                    {foodwasteModal && (
+                        <div className="modal-view bg-slate-100 overflow-y-auto">
+                            <div className="flex justify-between items-center gap-2 mb-3 bg-white p-4 rounded-2xl border shadow-sm shrink-0">
+                                <div className="min-w-0 flex-1">
+                                    <h2 className="text-lg font-black text-orange-600 italic">🍚 잔반 관리</h2>
+                                    <p className="text-[10px] font-bold text-slate-400">사진 촬영 → AI가 한 통당 12L 기준으로 용량 추정 → 확인·수정 후 저장</p>
+                                </div>
+                                <div className="flex gap-1.5 items-center shrink-0">
+                                    <button onClick={() => fetchFoodwasteLogs(foodwasteMonth)} className="bg-slate-800 text-white px-2.5 py-1.5 rounded-xl text-xs font-black whitespace-nowrap">🔄 새로고침</button>
+                                    <button onClick={() => setFoodwasteModal(false)} className="text-2xl font-bold text-slate-400 px-1">×</button>
+                                </div>
+                            </div>
+
+                            <div className="bg-white p-4 rounded-2xl border shadow-sm mb-3 space-y-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <div>
+                                        <div className="text-[10px] font-black text-slate-400 mb-1">날짜</div>
+                                        <input type="date" className="border rounded-lg px-2 py-1.5 text-xs font-bold" value={foodwasteForm.date}
+                                            onChange={e => handleFoodwasteDateChange(e.target.value)} />
+                                    </div>
+                                    <div className="text-xs font-black text-orange-600 bg-orange-50 border border-orange-200 rounded-lg px-2 py-1.5 mt-4">
+                                        {foodwasteForm.date ? weekdayKr(foodwasteForm.date) + "요일" : "-"}
+                                        {foodwasteRecords.some(r => r.date === foodwasteForm.date) ? " · 기존 기록 수정" : " · 새 기록"}
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2">
+                                    <label className="flex flex-col items-center justify-center border-2 border-dashed border-orange-300 bg-orange-50 rounded-xl p-2 cursor-pointer text-center min-h-[120px]">
+                                        {foodwastePhotoPreview ? (
+                                            <img src={foodwastePhotoPreview} alt="잔반 사진" className="w-full h-28 object-contain rounded-lg" />
+                                        ) : (
+                                            <>
+                                                <span className="text-2xl">📷</span>
+                                                <span className="text-[11px] font-black text-orange-700 mt-1">잔반통 사진 촬영 / 선택</span>
+                                                <span className="text-[9px] font-bold text-slate-400">한 통당 12L 기준</span>
+                                            </>
+                                        )}
+                                        <input type="file" accept="image/*" capture="environment" className="hidden" disabled={foodwasteAnalyzing}
+                                            onChange={handleFoodwastePhoto} />
+                                    </label>
+                                    <div className="bg-slate-50 border rounded-xl p-2.5 text-[11px] font-bold flex flex-col justify-center">
+                                        {foodwasteAnalyzing ? (
+                                            <div className="text-orange-600 font-black text-center leading-relaxed">AI가 12L 통 기준으로<br/>용량 계산 중...</div>
+                                        ) : foodwasteAnalysis ? (
+                                            <>
+                                                <div className="text-orange-600 font-black text-sm">약 {foodwasteAnalysis.estimatedLiters}L · 약 {foodwasteAnalysis.binCount}통</div>
+                                                <div className="text-slate-600">채움 비율 {foodwasteAnalysis.fillRatioPct}% · 신뢰도 {foodwasteAnalysis.confidence}</div>
+                                                <div className="text-slate-400 text-[10px] mt-1 leading-snug">{foodwasteAnalysis.reason}</div>
+                                            </>
+                                        ) : foodwasteAnalysisError ? (
+                                            <div className="text-rose-600 text-[10px] leading-snug">AI 분석 실패: {foodwasteAnalysisError}<br/>아래에 잔반량을 직접 입력해 주세요.</div>
+                                        ) : (
+                                            <div className="text-slate-400 text-center text-[10px] leading-relaxed">사진을 찍으면 AI 추정값이<br/>여기에 표시됩니다.</div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                        <div className="text-[10px] font-black text-slate-400 mb-1">잔반량(L) *</div>
+                                        <input type="number" min="0" step="0.1" inputMode="decimal" placeholder="예: 14.5"
+                                            className="w-full px-2.5 py-2 rounded-lg border text-sm font-black text-center outline-none focus:border-orange-500"
+                                            value={foodwasteForm.liters} onChange={e => setFoodwasteForm(prev => ({ ...prev, liters: e.target.value }))} />
+                                    </div>
+                                    <div>
+                                        <div className="text-[10px] font-black text-slate-400 mb-1">통수 (12L 기준)</div>
+                                        <input type="number" min="0" step="0.1" inputMode="decimal" placeholder="예: 1.2"
+                                            className="w-full px-2.5 py-2 rounded-lg border text-sm font-black text-center outline-none focus:border-orange-500"
+                                            value={foodwasteForm.binCount} onChange={e => setFoodwasteForm(prev => ({ ...prev, binCount: e.target.value }))} />
+                                    </div>
+                                </div>
+                                {foodwasteForm.aiEstimatedL !== "" && (
+                                    <div className="text-[10px] font-bold text-slate-400">AI 추정 {foodwasteForm.aiEstimatedL}L — 숫자를 확인하고 필요하면 고쳐 주세요.</div>
+                                )}
+                                <input type="text" placeholder="비고 (예: 회식 후 잔반 많음)" className="w-full px-2.5 py-2 rounded-lg border text-xs font-bold outline-none focus:border-orange-500"
+                                    value={foodwasteForm.note} onChange={e => setFoodwasteForm(prev => ({ ...prev, note: e.target.value }))} />
+                                <button onClick={handleSaveFoodwaste} disabled={foodwasteSaving || foodwasteAnalyzing}
+                                    className="w-full bg-orange-500 text-white py-2.5 rounded-xl font-black text-xs shadow-sm hover:bg-orange-600 disabled:opacity-50">
+                                    {foodwasteSaving ? "저장 중..." : "💾 잔반 기록·사진 저장 (" + foodwasteForm.date + ")"}
+                                </button>
+                                <div className="text-[10px] text-slate-400 font-bold">※ 사진은 드라이브 '미소연_잔반사진' 폴더에 저장됩니다. 같은 날짜에 다시 저장하면 기록을 덮어씁니다.</div>
+                            </div>
+
+                            <div className="bg-white p-4 rounded-2xl border shadow-sm mb-3 space-y-2">
+                                <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+                                    <span className="text-xs font-black text-slate-700">📅 {foodwasteMonth.replace("-", "년 ")}월 기록</span>
+                                    <input type="month" className="border rounded-lg px-2 py-1 text-xs font-bold" value={foodwasteMonth}
+                                        onChange={e => { const mv = e.target.value; if (!mv) return; setFoodwasteMonth(mv); fetchFoodwasteLogs(mv); }} />
+                                </div>
+                                {foodwasteLoading ? (
+                                    <div className="text-center text-xs text-slate-400 font-bold py-4">불러오는 중...</div>
+                                ) : (
+                                    <>
+                                        <div className="bg-orange-50 border border-orange-200 rounded-xl p-2.5 flex items-center justify-between">
+                                            <span className="text-xs font-black text-orange-800">이번 달 잔반 월합계 (단위 L)</span>
+                                            <span className="text-lg font-black text-orange-600">{Number(foodwasteTotalL) || 0}L</span>
+                                        </div>
+                                        <div className="space-y-1">
+                                            {foodwasteWeeks.map((w, wi) => (
+                                                <div key={wi} className="flex items-center justify-between gap-2 bg-slate-50 border rounded-lg px-2.5 py-1.5 text-[11px] font-bold">
+                                                    <span className="text-slate-600 font-black shrink-0">{w.label} <span className="text-slate-400 font-bold">({w.rangeLabel})</span></span>
+                                                    <span className="text-slate-700 text-right">잔반합계 <b className="text-orange-600">{Number(w.totalL) || 0}L</b></span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                        <div className="overflow-x-auto border rounded-xl">
+                                            <table className="w-full text-left border-collapse min-w-[560px]">
+                                                <thead>
+                                                    <tr className="bg-slate-50 text-[10px] font-black text-slate-500 border-b">
+                                                        <th className="p-2">날짜</th>
+                                                        <th className="p-2">요일</th>
+                                                        <th className="p-1 text-center">잔반량(L)</th>
+                                                        <th className="p-1 text-center">통수</th>
+                                                        <th className="p-1 text-center">AI 추정(L)</th>
+                                                        <th className="p-1 text-center">사진</th>
+                                                        <th className="p-2">비고</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y text-[11px] font-bold">
+                                                    {foodwasteRecords.length === 0 ? (
+                                                        <tr><td colSpan="7" className="p-4 text-center text-slate-400">이 달에 저장된 잔반 기록이 없습니다.</td></tr>
+                                                    ) : foodwasteRecords.map(r => (
+                                                        <tr key={r.date} className="hover:bg-orange-50 cursor-pointer" onClick={() => handleFoodwasteDateChange(r.date)}>
+                                                            <td className="p-2 text-slate-700 whitespace-nowrap">{r.date}</td>
+                                                            <td className="p-2 text-slate-500">{r.weekday}</td>
+                                                            <td className="p-1 text-center text-orange-600">{r.liters === "" ? "-" : r.liters}</td>
+                                                            <td className="p-1 text-center">{r.binCount === "" ? "-" : r.binCount}</td>
+                                                            <td className="p-1 text-center text-slate-400">{r.aiEstimatedL === "" ? "-" : r.aiEstimatedL}</td>
+                                                            <td className="p-1 text-center">
+                                                                {r.photoUrl ? (
+                                                                    <a href={formatImageUrl(r.photoUrl)} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="bg-indigo-50 text-indigo-600 border border-indigo-200 px-2 py-0.5 rounded-lg text-[10px] font-black no-underline">📷 사진</a>
+                                                                ) : <span className="text-[10px] text-slate-300">없음</span>}
+                                                            </td>
+                                                            <td className="p-2 text-slate-500 truncate max-w-[120px]">{r.note || "-"}</td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <div className="text-[10px] text-slate-400 font-bold">※ 행을 누르면 위 입력칸에 불러옵니다.</div>
+                                    </>
+                                )}
+                            </div>
+
+                            <div className="bg-white p-4 rounded-2xl border shadow-sm mb-10 space-y-2">
+                                <div className="text-xs font-black text-slate-700 border-b pb-2">📧 월별 엑셀(.xlsx) 메일 발송 · 다운로드</div>
+                                <div className="flex gap-2">
+                                    <input type="month" className="border rounded-lg px-2 py-1.5 text-xs font-bold shrink-0" value={foodwasteMonth}
+                                        onChange={e => { const mv = e.target.value; if (!mv) return; setFoodwasteMonth(mv); fetchFoodwasteLogs(mv); }} />
+                                    <input type="email" inputMode="email" placeholder="받는 사람 이메일" className="flex-1 min-w-0 w-full border rounded-lg px-2.5 py-1.5 text-xs font-bold outline-none focus:border-orange-500"
+                                        value={foodwasteMailTo} onChange={e => setFoodwasteMailTo(e.target.value)} />
+                                </div>
+                                <div className="text-[10px] text-slate-400 font-bold">{foodwasteMonth.replace("-", "년 ")}월 잔반관리대장(주간 잔반합계·월합계 SUM 수식, 12L 통 사진 삽입)을 만들어 보내 드립니다.</div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <button onClick={() => handleSendMonthlyMail("foodwaste", foodwasteMonth, foodwasteMailTo, setFoodwasteSending, setFoodwasteMailTo)} disabled={foodwasteSending}
+                                        className="bg-emerald-600 text-white py-2.5 rounded-xl font-black text-xs shadow-sm hover:bg-emerald-700 disabled:opacity-50">
+                                        {foodwasteSending ? "발송 중..." : "📧 엑셀 메일 발송"}
+                                    </button>
+                                    <button onClick={() => handleDownloadMonthlyXlsx("foodwaste", foodwasteMonth, setFoodwasteExporting, setFoodwasteLastLink)} disabled={foodwasteExporting}
+                                        className="bg-indigo-600 text-white py-2.5 rounded-xl font-black text-xs shadow-sm hover:bg-indigo-700 disabled:opacity-50">
+                                        {foodwasteExporting ? "생성 중..." : "⬇️ 엑셀 파일만 받기"}
+                                    </button>
+                                </div>
+                                {foodwasteLastLink && (
+                                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-[11px] font-bold text-indigo-800 space-y-1">
+                                        <div>✅ 생성 완료: {foodwasteLastLink.fileName}</div>
+                                        <div className="flex gap-2 flex-wrap">
+                                            <a href={foodwasteLastLink.downloadUrl} target="_blank" rel="noopener noreferrer" className="bg-indigo-600 text-white px-2.5 py-1.5 rounded-lg no-underline font-black">⬇️ 다운로드</a>
+                                            <a href={foodwasteLastLink.viewUrl} target="_blank" rel="noopener noreferrer" className="bg-white text-indigo-700 border border-indigo-300 px-2.5 py-1.5 rounded-lg no-underline font-black">🔗 드라이브에서 보기</a>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </div>
                     )}
